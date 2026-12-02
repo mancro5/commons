@@ -581,13 +581,11 @@ class Hop extends MiniGame {
   private things: { x: number; kind: "fence" | "rock" | "puddle" | "carrot" | "gold"; y: number; got?: boolean }[] = [];
   private nextAt = 60;
   private ground = 112;
-  private hills = [0, 70, 150].map((x) => ({ x }));
 
   step(dt: number, inp: Input) {
     this.speed = Math.min(170, 80 + this.time * 1.6);
     const move = this.speed * dt;
     this.run += move;
-    for (const h of this.hills) h.x = ((h.x - move * 0.3 + 300) % 300) - 60;
     if (inp.pressed) {
       if (!this.air) {
         this.air = true;
@@ -619,12 +617,13 @@ class Hop extends MiniGame {
       if (r < 0.32) this.things.push({ x, kind: "fence", y: 0 });
       else if (r < 0.5) this.things.push({ x, kind: "rock", y: 0 });
       else if (r < 0.62) this.things.push({ x, kind: "puddle", y: 0 });
-      // Carrots in arcs and rows, up where the hops go.
+      // Carrots in arcs and rows: some right down on the ground (run through them), some up where the hops go.
+      // (`y` is how high off the ground the carrot's bottom is.)
       const n = 2 + Math.floor(Math.random() * 3);
       const high = Math.random() < 0.5;
       for (let i = 0; i < n; i++) {
         const gold = Math.random() < 0.06;
-        this.things.push({ x: x + 30 + i * 12, kind: gold ? "gold" : "carrot", y: high ? 26 + Math.sin((i / Math.max(1, n - 1)) * Math.PI) * 14 : 8 });
+        this.things.push({ x: x + 30 + i * 12, kind: gold ? "gold" : "carrot", y: high ? 38 + Math.sin((i / Math.max(1, n - 1)) * Math.PI) * 14 : 1 });
       }
       this.nextAt = 70 + Math.random() * 70;
     }
@@ -633,11 +632,13 @@ class Hop extends MiniGame {
       t.x -= move;
       if (t.got) continue;
       if (t.kind === "carrot" || t.kind === "gold") {
-        if (Math.abs(t.x - bx - 6) < 9 && Math.abs(-this.y - t.y - 8) < 11) {
+        // (The rabbit's body, from its feet up, meeting the carrot, which stands 7 tall: on the ground, a carrot on the ground is just run into.)
+        const feet = -this.y;
+        if (Math.abs(t.x - bx - 6) < 9 && feet + 16 > t.y - 2 && feet < t.y + 7 + 2) {
           t.got = true;
           const pts = t.kind === "gold" ? 15 : 3;
           this.score += pts;
-          this.pop(t.x, this.ground - t.y - 18, `+${pts}`, t.kind === "gold" ? "#ffe066" : "#ffb36b");
+          this.pop(t.x, this.ground - t.y - 12, `+${pts}`, t.kind === "gold" ? "#ffe066" : "#ffb36b");
           if (t.kind === "gold") sfx.great();
           else blip(1320, 0.05, 0.035, "triangle");
         }
@@ -663,13 +664,24 @@ class Hop extends MiniGame {
     return Math.floor(this.run / 10);
   }
 
+  /** A row of hills, one every `period` px (their sizes `radii`, over and over), slid left by `off`. */
+  private hillsOf(c: CanvasRenderingContext2D, color: string, period: number, y: number, radii: number[], off: number) {
+    const reach = Math.max(...radii);
+    for (let k = Math.floor((off - reach) / period); ; k++) {
+      const x = k * period + period / 2 - off;
+      if (x - reach > W) break;
+      disc(c, color, Math.round(x), y, radii[((k % radii.length) + radii.length) % radii.length]);
+    }
+  }
+
   paint(c: CanvasRenderingContext2D, now: number) {
     rect(c, "#ffd9b0", 0, 0, W, 30);
     rect(c, "#ffe9cc", 0, 30, W, 40);
     rect(c, "#fff3e0", 0, 70, W, 42);
     disc(c, "#fff1a8", 200, 26, 12);
-    for (const h of this.hills) disc(c, "#9ccf7e", h.x + 40, 112, 40);
-    for (const h of this.hills) disc(c, "#86bf6a", h.x + 120, 120, 34);
+    // The hills, far and near, each a pattern fixed in the world and slid past slowly (so none ever pops in or out), their edges on whole pixels.
+    this.hillsOf(c, "#9ccf7e", 150, 112, [40, 46, 36], this.run * 0.05);
+    this.hillsOf(c, "#86bf6a", 110, 120, [34, 30, 38], this.run * 0.1);
     rect(c, "#78b85f", 0, this.ground, W, H - this.ground);
     rect(c, "#8fcc72", 0, this.ground, W, 2);
     const off = Math.floor(this.run) % 12;
@@ -695,7 +707,8 @@ class Hop extends MiniGame {
           break;
         case "carrot":
         case "gold": {
-          const y = gy - t.y - 8 + Math.sin(now / 200 + t.x / 20) * 1.5;
+          // (A bob only on the high ones: the low ones sit on the ground.)
+          const y = gy - t.y - 7 + (t.y > 10 ? Math.sin(now / 200 + t.x / 20) * 1.5 : 0);
           const body = t.kind === "gold" ? "#f2c53a" : "#f2892e";
           rect(c, body, t.x - 1, y, 3, 7);
           rect(c, body, t.x - 2, y + 1, 5, 3);
@@ -861,9 +874,10 @@ class Roll extends MiniGame {
   }
 
   step(dt: number, inp: Input) {
-    const want = inp.pointer ? Math.max(-1, Math.min(1, (inp.x - this.x) / 16)) : (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
+    // (Toward the pointer smoothly, slowing as it nears it: it settles on it, never swings past and back.)
+    const want = inp.pointer ? Math.max(-120, Math.min(120, (inp.x - this.x) * 6)) : ((inp.right ? 1 : 0) - (inp.left ? 1 : 0)) * 120;
     if (this.stun > 0) this.stun -= dt;
-    else this.vx += (want * 120 - this.vx) * Math.min(1, dt * 6);
+    else this.vx += (want - this.vx) * Math.min(1, dt * 14);
     this.x = Math.max(16, Math.min(W - 16, this.x + this.vx * dt));
     if (this.boost > 0) this.boost -= dt;
     this.speed = Math.min(150, 60 + this.time * 1.8) * (this.boost > 0 ? 1.5 : 1) * (this.stun > 0 ? 0.4 : 1);
@@ -967,10 +981,10 @@ class Roll extends MiniGame {
           break;
       }
     }
-    // The hedgehog, curled into a ball and rolling (it flips as it turns over).
+    // The hedgehog, curled into a ball and rolling downhill (a little bounce as it goes; never mirrored).
     const hy = 40;
-    const roll = Math.floor(now / Math.max(40, 160 - this.speed)) % 2 === 0;
-    pet(c, this.code, this.x, hy + 12 + (roll ? 0 : -1), !roll, "lie", 0, this.stun > 0 ? "sad" : "sleep", 2);
+    const roll = Math.floor(now / 140) % 2 === 0;
+    pet(c, this.code, this.x, hy + 12 + (roll ? 0 : -1), false, "lie", 0, this.stun > 0 ? "sad" : "sleep", 2);
     // Apples stuck on its spines.
     const shown = Math.min(this.apples, 8);
     for (let i = 0; i < shown; i++) {

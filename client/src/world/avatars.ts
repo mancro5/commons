@@ -857,7 +857,9 @@ export class Avatar {
     this.drawTrail(walking && !!vehicle && seat < 0, feetX, feetY, wallNow, afloat);
     this.updateCan(feetX, feetY, wallNow);
     // (The grass parts round them; not up in the air, nor in a boat.)
-    if (!afloat && seat < 0 && !fighting?.hide && !(fighting?.lift && fighting.lift > 3)) this.scene.grass?.field.touch(this.info.id * 2, feetX, feetY, ride ? 19 : 16, wallNow);
+    // (A skater's lift always has the board's height in it (the park's board, `noRide`): rolling along the ground they part the grass like anyone, so it doesn't stand up round the board, hiding it and their feet.)
+    const lifted = (fighting?.lift ?? 0) - (fighting?.noRide ? BOARD_RISE : 0) > 3;
+    if (!afloat && seat < 0 && !fighting?.hide && !lifted) this.scene.grass?.field.touch(this.info.id * 2, feetX, feetY, ride || fighting?.noRide ? 19 : 16, wallNow);
     this.updatePet({ x, y }, serverNow, wallNow);
     const pet = this.follower?.pet;
     if (pet && !(pet.ride && pet.ride.air > 3)) this.scene.grass?.field.touch(this.info.id * 2 + 1, pet.pos.x * TILE + TILE / 2, pet.pos.y * TILE + TILE - 4, 12, wallNow);

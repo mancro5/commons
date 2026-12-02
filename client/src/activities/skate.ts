@@ -255,6 +255,8 @@ class Rig {
     const x = Math.round(p.x);
     const gy = Math.round(p.y - ground);
     const air = p.z - ground;
+    // (Where the rider stands in depth, as the avatar will have it this frame (`setArena` below puts it at p.y + 0.5): not read back off its sprite, which is still last frame's, so the board lags the rider by a frame in the 3D view, lower than them going toward you, higher going away.)
+    const sz = p.y + 0.5;
     // Which way they face: by the way they're headed (keeping the last when it's straight up or down the screen).
     const c = Math.cos(p.heading);
     if (Math.abs(c) > 0.3) this.facing = c >= 0 ? 1 : -1;
@@ -385,9 +387,9 @@ class Rig {
     const by = Math.round(p.y - p.z) + boardDy;
     if (body) {
       this.turnedBoard(g, p.x, by - BOARD_RISE - MIDDLE, turn);
-      this.g.zIndex = avatar.sprite.zIndex + 0.1;
+      this.g.zIndex = sz + 0.1;
       // (Its glow goes round with it: drawn this frame too, on the turned deck, not left where it was.)
-      this.glowAndTrail(x, by, gy, false, wallNow, avatar.sprite.zIndex + 0.1);
+      this.glowAndTrail(x, by, gy, false, wallNow, sz + 0.1);
       return;
     }
     if (p.pose === POSE.BAIL && this.bailFrom) {
@@ -425,8 +427,8 @@ class Rig {
       else g.rect(Math.round(s.x), Math.round(s.y), 1, 1).fill(s.life > 0.2 ? 0xfff3a0 : 0xff9a3a);
     }
     this.sparks = this.sparks.filter((s) => s.life > 0);
-    this.g.zIndex = avatar.sprite.zIndex - 0.1;
-    this.glowAndTrail(x, by, gy, p.pose === POSE.BAIL, wallNow, avatar.sprite.zIndex);
+    this.g.zIndex = sz - 0.1;
+    this.glowAndTrail(x, by, gy, p.pose === POSE.BAIL, wallNow, sz);
   }
 
   /**
@@ -446,8 +448,8 @@ class Rig {
     // the rider does: the same footing as the board, so up in the air, the glow
     // and the trail go up with it (not left lying on the ground, a second board's worth).
     // (The trail behind is drawn in it where it's seen to lie, back along the ground: `paint`.)
-    for (const c of [this.g, this.trailG, this.glowG, this.litTrail, this.litGlow]) if (c) this.scene.standOn(c, Math.floor(z));
-    this.standAt = Math.floor(z);
+    for (const c of [this.g, this.trailG, this.glowG, this.litTrail, this.litGlow]) if (c) this.scene.standOn(c, z);
+    this.standAt = z;
     const trail = this.kit.trail;
     // Where the board's been (a point each time it's moved a little), and the bits it throws off.
     const last = this.path[this.path.length - 1];

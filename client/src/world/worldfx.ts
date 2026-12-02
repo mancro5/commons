@@ -460,7 +460,7 @@ export class WorldFx {
         if (!m) {
           m = p.mirror = new Sprite();
           this.scene.sorted.addChild(m);
-          this.scene.skipFx(m);
+          this.scene.skipFx(m, true);
         }
         const sx = s.scale.x;
         const sy = Math.abs(s.scale.y) * 0.95;

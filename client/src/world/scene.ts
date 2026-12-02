@@ -1040,8 +1040,11 @@ export class Scene {
 
   /** What the advanced shaders draw themselves (a reflection): never shadowed or reflected again. */
   private fxSkip = new WeakSet<Container>();
-  skipFx(c: Container) {
+  /** …and which of those are water reflections (in the cinematic view, only they reach as far over the water as it's seen to go; a window's shine, or a diver, stands where its picture does). */
+  private mirrors = new WeakSet<Container>();
+  skipFx(c: Container, mirror = false) {
     this.fxSkip.add(c);
+    if (mirror) this.mirrors.add(c);
   }
 
   /** How far back from its feet a building goes (world px; in the tilted views: flat, it's a picture), for its shadow to fall from its back. */
@@ -1151,6 +1154,8 @@ export class Scene {
       }
     }
     this.loaded = null;
+    // (The ground's changed there: where grass grows with it.)
+    this.grass?.regrow(this.map);
   }
 
   /** Everything's baked again, as it's come into view: the room's been done up. */
@@ -1897,7 +1902,7 @@ export class Scene {
       if (f < 1) c.alpha *= f;
     }
     // (A reflection reaches as far over the water as the water's seen to go.)
-    const squash = this.cine > 0 && this.fxSkip.has(c) && !this.farSprites.has(c) ? Math.min(1, cam.sin / Math.sin(TILT)) : 1;
+    const squash = this.cine > 0 && this.mirrors.has(c) && !this.farSprites.has(c) ? Math.min(1, cam.sin / Math.sin(TILT)) : 1;
     const sy = flat ? p.s * cam.sin : p.s * squash;
     const wx = c.position.x;
     c.position.set(p.x, p.y + (c.position.y - footY - (this.lifts.get(c) ?? 0)) * sy);

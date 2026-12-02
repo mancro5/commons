@@ -393,7 +393,7 @@ export class Grass {
     this.h = map.height;
     const grows = grassMap(map);
     this.upTo = new Uint16Array((this.w + 1) * this.h);
-    for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) this.upTo[y * (this.w + 1) + x + 1] = this.upTo[y * (this.w + 1) + x] + (grows[(y * this.w + x) * 4] ? 1 : 0);
+    this.count(grows);
     const source = (resource: Uint8Array, width: number, height: number, linear: boolean) =>
       new BufferImageSource({ resource, width, height, format: "rgba8unorm", alphaMode: "no-premultiply-alpha", scaleMode: linear ? "linear" : "nearest", addressMode: linear ? "repeat" : "clamp-to-edge", autoGenerateMipmaps: false });
     this.mapSource = source(grows, this.w, this.h, false);
@@ -501,6 +501,23 @@ export class Grass {
     u.uCam.set([cam.fx, cam.fy, cam.d, cam.z]);
     u.uLens.set([cam.sin, cam.cos, cam.ox, cam.oy]);
     this.shared.update();
+  }
+
+  /** How many tiles of each row there's grass on, up to each column (for `grows`). */
+  private count(grows: Uint8Array) {
+    for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) this.upTo[y * (this.w + 1) + x + 1] = this.upTo[y * (this.w + 1) + x] + (grows[(y * this.w + x) * 4] ? 1 : 0);
+  }
+
+  /**
+   * The ground's changed (a pond put down on the lawn, or picked up again): where
+   * grass grows is worked out afresh, so it doesn't grow up through the water, and
+   * comes back where the water's gone.
+   */
+  regrow(map: ZoneMap) {
+    const grows = grassMap(map);
+    (this.mapSource.resource as Uint8Array).set(grows);
+    this.count(grows);
+    this.mapSource.update();
   }
 
   destroy() {
