@@ -65,7 +65,7 @@ function wearing(key: string, kind: string): HTMLCanvasElement {
 }
 
 /** Tools with art of their own (the rest are drawn from what they do). */
-const OWN_ART = new Set(["pro_rod", "bug_net", "magnet", "gold_lure", "magnet_lure", "legendary_magnet_lure", "fish_lure"]);
+const OWN_ART = new Set(["pro_rod", "bug_net", "magnet", "gold_lure", "magnet_lure", "legendary_magnet_lure", "fish_lure", "scuba_kit", "scuba_kit_2", "scuba_kit_3", "harpoon", "harpoon_2", "harpoon_3", "flippers", "flippers_2", "flippers_3"]);
 
 /** 16×16 icon for any catalogue item. */
 function drawIcon(ctx: CanvasRenderingContext2D, key: string, kind: string) {
@@ -171,6 +171,52 @@ function drawIcon(ctx: CanvasRenderingContext2D, key: string, kind: string) {
     disc(ctx, "#f6c343", 8, 8, 6);
     px(ctx, "#fff3c4", 6, 4, 2, 2);
     px(ctx, "#c99a2a", 7, 6, 2, 5);
+    return;
+  }
+  if (key.startsWith("scuba_kit")) {
+    // A tank (its tier's colour), its valve and hose, and a mask in front.
+    const tier = key === "scuba_kit_3" ? 2 : key === "scuba_kit_2" ? 1 : 0;
+    const [tank, shine] = [["#e8c33a", "#fff0a0"], ["#c9ced8", "#ffffff"], ["#3fd0c0", "#b8fff4"]][tier];
+    px(ctx, O, 3, 2, 6, 13);
+    px(ctx, tank, 4, 3, 4, 11);
+    px(ctx, shine, 4, 3, 1, 10);
+    px(ctx, O, 5, 0, 2, 3);
+    px(ctx, "#8a8f9a", 5, 1, 2, 1);
+    px(ctx, "#2a2d34", 7, 1, 4, 1);
+    px(ctx, "#2a2d34", 10, 1, 1, 5);
+    // The mask.
+    px(ctx, O, 8, 7, 8, 6);
+    px(ctx, "#9fe6ff", 9, 8, 6, 4);
+    px(ctx, "#ffffff", 10, 8, 2, 1);
+    px(ctx, O, 11, 8, 1, 4);
+    if (tier === 2) px(ctx, "#ffe14f", 3, 14, 6, 1);
+    return;
+  }
+  if (key.startsWith("harpoon")) {
+    // The gun along the diagonal, its spear out ahead, barbed (better ones longer and brighter).
+    const tier = key === "harpoon_3" ? 2 : key === "harpoon_2" ? 1 : 0;
+    const body = ["#6a6f7a", "#3a4050", "#c0c6d2"][tier];
+    for (let i = 0; i < 6; i++) px(ctx, O, 1 + i, 13 - i, 3, 3);
+    for (let i = 0; i < 6; i++) px(ctx, body, 2 + i, 13 - i, 1, 1);
+    px(ctx, "#2a2d34", 3, 13, 2, 2);
+    for (let i = 0; i < 6 + tier; i++) px(ctx, "#e8ecf2", 7 + i, 8 - i, 1, 1);
+    const tx = 13 + tier;
+    const ty = 2 - tier;
+    px(ctx, "#ffffff", Math.min(15, tx), Math.max(0, ty), 1, 1);
+    px(ctx, "#e8ecf2", Math.min(15, tx) - 2, Math.max(0, ty) + 1, 1, 2);
+    if (tier === 2) px(ctx, "#4fe0ff", 4, 10, 1, 1);
+    return;
+  }
+  if (key.startsWith("flippers")) {
+    // A pair of fins, side by side (black, blue, then flame-orange jet fins).
+    const tier = key === "flippers_3" ? 2 : key === "flippers_2" ? 1 : 0;
+    const [fin, rib] = [["#2a2d34", "#4a4f5a"], ["#2a5bd0", "#7aa8ff"], ["#ff7a1a", "#ffd27a"]][tier];
+    for (const x of [2, 9]) {
+      px(ctx, O, x, 1, 5, 14);
+      px(ctx, fin, x + 1, 2, 3, 12);
+      px(ctx, rib, x + 2, 3, 1, 10);
+      px(ctx, "#14161c", x + 1, 10, 3, 4);
+    }
     return;
   }
   if (key === "pro_rod") {

@@ -646,6 +646,8 @@ export type ClientMsg =
   | { t: "PetBounceAt"; x: number }
   | { t: "PetBounceStar"; n: number; k: number }
   | { t: "PetBounceAgain"; on: boolean }
+  | { t: "ScubaMove"; pond: number; x: number; y: number; pose: number; tilt: number; state: number }
+  | { t: "ScubaSync"; pond: number; data: string }
   ;
 
 export function encodeClientMsg(m: ClientMsg): Uint8Array {
@@ -1090,6 +1092,20 @@ export function encodeClientMsg(m: ClientMsg): Uint8Array {
       w.u8(95);
       w.bool(m.on);
       break;
+    case "ScubaMove":
+      w.u8(96);
+      w.u32(m.pond);
+      w.u16(m.x);
+      w.u16(m.y);
+      w.u8(m.pose);
+      w.u8(m.tilt);
+      w.u8(m.state);
+      break;
+    case "ScubaSync":
+      w.u8(97);
+      w.u32(m.pond);
+      w.str(m.data);
+      break;
   }
   return w.finish();
 }
@@ -1381,6 +1397,12 @@ export function decodeClientMsg(b: Uint8Array): ClientMsg {
     case 95:
       m = { t: "PetBounceAgain", on: r.bool() };
       break;
+    case 96:
+      m = { t: "ScubaMove", pond: r.u32(), x: r.u16(), y: r.u16(), pose: r.u8(), tilt: r.u8(), state: r.u8() };
+      break;
+    case 97:
+      m = { t: "ScubaSync", pond: r.u32(), data: r.str() };
+      break;
     default:
       throw new Error(`protocol: unknown ClientMsg tag ${tag}`);
   }
@@ -1477,6 +1499,8 @@ export type ServerMsg =
   | { t: "PetBounceBeat"; n: number; height: number; hearts: number; combo: number; score: number }
   | { t: "PetBounceOver"; score: number; bounces: number; height: number; best: number; record: boolean; friendship: number; level: number; counted: boolean; xp: number }
   | { t: "PetBounceAgain"; id: number; on: boolean }
+  | { t: "Diver"; id: number; pond: number; x: number; y: number; pose: number; tilt: number; state: number }
+  | { t: "DiverSync"; id: number; pond: number; data: string }
   ;
 
 export function encodeServerMsg(m: ServerMsg): Uint8Array {
@@ -2120,6 +2144,22 @@ export function encodeServerMsg(m: ServerMsg): Uint8Array {
       w.u32(m.id);
       w.bool(m.on);
       break;
+    case "Diver":
+      w.u8(90);
+      w.u32(m.id);
+      w.u32(m.pond);
+      w.u16(m.x);
+      w.u16(m.y);
+      w.u8(m.pose);
+      w.u8(m.tilt);
+      w.u8(m.state);
+      break;
+    case "DiverSync":
+      w.u8(91);
+      w.u32(m.id);
+      w.u32(m.pond);
+      w.str(m.data);
+      break;
   }
   return w.finish();
 }
@@ -2392,6 +2432,12 @@ export function decodeServerMsg(b: Uint8Array): ServerMsg {
       break;
     case 89:
       m = { t: "PetBounceAgain", id: r.u32(), on: r.bool() };
+      break;
+    case 90:
+      m = { t: "Diver", id: r.u32(), pond: r.u32(), x: r.u16(), y: r.u16(), pose: r.u8(), tilt: r.u8(), state: r.u8() };
+      break;
+    case 91:
+      m = { t: "DiverSync", id: r.u32(), pond: r.u32(), data: r.str() };
       break;
     default:
       throw new Error(`protocol: unknown ServerMsg tag ${tag}`);

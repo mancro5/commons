@@ -30,7 +30,7 @@ import type { Scene } from "../world/scene";
 import { NO_INPUT, PUSH_S, Park, Skater, TRICK, type Input, type SkateEvent, wrap } from "./skatesim";
 import type { Economy } from "../economy";
 import { DECKS, STOCK, loadKit, needs, packKit, ride, saveKit, streetRide, unpackKit, type Kit } from "./skatekit";
-import { GRINDS } from "./skatesim";
+import { FLIPS, GRINDS } from "./skatesim";
 import { Quests, type Metric } from "./skatequests";
 import { BotRider } from "./skatebot";
 import { MissionsPanel, questsReady } from "../ui/skateshop";
@@ -46,6 +46,8 @@ export type SkateSend =
 /** `SkateMove.pose` / `SkateScore.kind` (commons_protocol::skate). */
 const POSE = { ROLL: 0, CROUCH: 1, AIR: 2, GRIND: 3, MANUAL: 4, BAIL: 5, SLIDE: 6 };
 const SCORE = { COMBO: 0, BAIL: 1, RUN: 2 };
+/** The board flips, by name: when one comes in done, the feet catch the board. */
+const FLIP_NAMES_SET = new Set(Object.values(FLIPS).map((f) => f.name));
 /** As `skate::duel`: `SkateDuelState.phase` and `SkateDuelEnd.result`. */
 const DUEL = { WAITING: 1, STARTING: 2, LOST: 0, WON: 1, DRAW: 2, WALKOVER: 3 };
 /** The bot's id, for what's shown over its head (as the dance floor's, its own). */
@@ -191,9 +193,11 @@ class Rig {
   private lastSparks = 0;
   private bailFrom: { x: number; y: number } | null = null;
   private kit: Kit = { ...STOCK };
-  /** The trail: where the board's been, and its bits (sparks, flames, stars). */
-  private path: { x: number; y: number; t: number }[] = [];
-  private bits: { x: number; y: number; vx: number; vy: number; life: number; max: number; c: number }[] = [];
+  /** The trail: where the board's been, and its bits (sparks, flames, stars); each over the ground at depth `f` (world px). */
+  private path: { x: number; y: number; f: number; t: number }[] = [];
+  private bits: { x: number; y: number; f: number; vx: number; vy: number; life: number; max: number; c: number }[] = [];
+  /** The depth the rider stands at (what the trail's drawn in stands there in 3D). */
+  private standAt = 0;
   /** Surf trucks: how hard they're carving (rad/s, smoothed) and how fast they're going (px/s), from how they've moved; the streaks off them when they're flying. */
   private carve = 0;
   /** Where the deck was drawn this frame (the glow deck lights just that up), if it was. */
@@ -257,7 +261,8 @@ class Rig {
     // A spin turns them round: the sprite flips as it passes side-on.
     const spinC = Math.cos(p.spin);
     const facing: 1 | -1 = (spinC >= 0 ? this.facing : -this.facing) as 1 | -1;
-    const squash = Math.max(0.2, Math.abs(spinC));
+    // (In the cinematic view, seen from behind: the board end on as it rolls away from you, or toward you.)
+    const squash = Math.max(0.2, this.scene.across(Math.cos(p.heading + p.spin), Math.sin(p.heading + p.spin), Math.abs(spinC)));
     // How they're carving and how fast (for surf trucks' lean, and the streaks).
     const w = this.was;
     const dtR = w ? Math.min(0.1, (wallNow - w.at) / 1000) : 0;
@@ -276,12 +281,17 @@ class Rig {
       const k = this.skids[i];
       const a = 0.62 * (1 - (wallNow - k.t) / SKID_MS);
       const prev = this.skids[i - 2];
-      if (prev && k.wheel === prev.wheel && wallNow - prev.t - (wallNow - k.t) < 80) g.moveTo(prev.x, prev.y + 0.5).lineTo(k.x, k.y + 0.5).stroke({ color: 0x232328, width: 2, alpha: a });
-      else g.rect(Math.round(k.x) - 1, Math.round(k.y), 2, 2).fill({ color: 0x232328, alpha: a });
+      // (Where they lie on the ground: in 3D, back along it, not hung under the rider.)
+      const q = this.scene.seenFrom(k.x, k.y, k.y, this.standAt);
+      const r = prev && this.scene.seenFrom(prev.x, prev.y, prev.y, this.standAt);
+      if (!q) continue;
+      if (prev && r && k.wheel === prev.wheel && wallNow - prev.t - (wallNow - k.t) < 80) g.moveTo(r.x, r.y + 0.5 * r.s).lineTo(q.x, q.y + 0.5 * q.s).stroke({ color: 0x232328, width: 2 * q.s, alpha: a });
+      else g.rect(Math.round(q.x) - 1, Math.round(q.y), 2, 2).fill({ color: 0x232328, alpha: a });
     }
     // The shadow on whatever's under them, smaller and fainter the higher they are.
     const sw = Math.max(6, 20 - air * 0.12);
-    g.ellipse(x, gy, sw / 2, Math.max(1.5, 3 - air * 0.02)).fill({ color: 0x000000, alpha: Math.max(0.1, 0.3 - air * 0.002) });
+    // (Lying on the ground: in the cinematic view, laid right back, not a dark disc stood under the wheels.)
+    g.ellipse(x, gy, sw / 2, Math.max(1.5, 3 - air * 0.02) * this.scene.flatSquash).fill({ color: 0x000000, alpha: Math.max(0.1, 0.3 - air * 0.002) });
 
     let frame: AvatarFrame = 4;
     let lean = 0;
@@ -435,11 +445,13 @@ class Rig {
     // In the 3D view, all of it (and its copy on the night's lights) stands where
     // the rider does: the same footing as the board, so up in the air, the glow
     // and the trail go up with it (not left lying on the ground, a second board's worth).
+    // (The trail behind is drawn in it where it's seen to lie, back along the ground: `paint`.)
     for (const c of [this.g, this.trailG, this.glowG, this.litTrail, this.litGlow]) if (c) this.scene.standOn(c, Math.floor(z));
+    this.standAt = Math.floor(z);
     const trail = this.kit.trail;
     // Where the board's been (a point each time it's moved a little), and the bits it throws off.
     const last = this.path[this.path.length - 1];
-    if (trail && !down && (!last || Math.hypot(x - last.x, by - 4 - last.y) > 1.5)) this.path.push({ x, y: by - 4, t: now });
+    if (trail && !down && (!last || Math.hypot(x - last.x, by - 4 - last.y) > 1.5)) this.path.push({ x, y: by - 4, f: gy, t: now });
     this.path = this.path.filter((q) => now - q.t < TRAIL_MS);
     const moving = !!last && now - last.t < 120;
     if ((trail === 1 || trail === 4) && moving && !down) {
@@ -448,6 +460,7 @@ class Rig {
         this.bits.push({
           x: x + (Math.random() - 0.5) * 8,
           y: by - 3 + (Math.random() - 0.5) * 2,
+          f: gy,
           vx: (Math.random() - 0.5) * 30,
           vy: fire ? -20 - Math.random() * 30 : -30 - Math.random() * 50,
           life: 1,
@@ -514,10 +527,14 @@ class Rig {
     void by;
     const trail = this.kit.trail;
     if (!trail) return;
+    // (Each point where it's seen from the rider's footing: in 3D, back along the ground
+    // it was left on, smaller further off, not hung straight down the screen under them.)
+    const at = this.path.map((q) => this.scene.seenFrom(q.x, q.y, q.f, this.standAt));
     const seg = (i: number, width: number, color: number, alpha: number, dy = 0) => {
-      const a = this.path[i - 1];
-      const b = this.path[i];
-      t.moveTo(a.x, a.y + dy).lineTo(b.x, b.y + dy).stroke({ width, color, alpha, cap: "round" });
+      const a = at[i - 1];
+      const b = at[i];
+      if (!a || !b) return;
+      t.moveTo(a.x, a.y + dy * a.s).lineTo(b.x, b.y + dy * b.s).stroke({ width: (width * (a.s + b.s)) / 2, color, alpha, cap: "round" });
     };
     const age = (i: number) => 1 - (now - this.path[i].t) / TRAIL_MS;
     if (trail === 2) {
@@ -537,13 +554,15 @@ class Rig {
         seg(i, 7, 0x5a2a9a, 0.35 * age(i));
         seg(i, 3, 0x4d6bff, 0.5 * age(i));
       }
-      this.path.forEach((q, i) => {
-        if ((i * 7 + Math.floor(now / 90)) % 5 === 0) t.rect(Math.round(q.x + ((i * 13) % 7) - 3), Math.round(q.y + ((i * 5) % 5) - 2), 1, 1).fill({ color: 0xffffff, alpha: age(i) });
+      at.forEach((q, i) => {
+        if (q && (i * 7 + Math.floor(now / 90)) % 5 === 0) t.rect(Math.round(q.x + (((i * 13) % 7) - 3) * q.s), Math.round(q.y + (((i * 5) % 5) - 2) * q.s), 1, 1).fill({ color: 0xffffff, alpha: age(i) });
       });
     } else if (trail === 4) for (let i = 1; i < this.path.length; i++) seg(i, 3, 0xff6a2a, 0.45 * age(i));
     for (const b of this.bits) {
-      const s = trail === 4 ? Math.max(1, Math.round(3 * b.life)) : 1;
-      t.rect(Math.round(b.x), Math.round(b.y), s, s).fill({ color: b.life < 0.4 && trail === 4 ? 0xff3a1a : b.c, alpha: Math.min(1, b.life * 1.5) });
+      const q = this.scene.seenFrom(b.x, b.y, b.f, this.standAt);
+      if (!q) continue;
+      const s = Math.max(1, Math.round((trail === 4 ? 3 * b.life : 1) * q.s));
+      t.rect(Math.round(q.x), Math.round(q.y), s, s).fill({ color: b.life < 0.4 && trail === 4 ? 0xff3a1a : b.c, alpha: Math.min(1, b.life * 1.5) });
     }
   }
 
@@ -586,7 +605,9 @@ class Rig {
     // Wheels (on top, when it's over).
     const [ww, wh] = WHEEL_SIZE[this.kit.wheels] ?? WHEEL_SIZE[0];
     const wy = upside ? y - 6 - wh : y - wh - 1;
-    for (const wx of [x - Math.round(half * 0.73), x + Math.round(half * 0.36)]) {
+    // (End on, seen from behind: a wheel out at each side of the deck, not both bunched in the middle.)
+    const endOn = half <= 4 && !flip;
+    for (const wx of endOn ? [x - half - 1, x + half + 1 - ww] : [x - Math.round(half * 0.73), x + Math.round(half * 0.36)]) {
       g.rect(wx, wy, ww, wh).fill(O);
       g.rect(wx + 1, wy + 1, ww - 2, wh - 1).fill(0xf1e9d2);
     }
@@ -773,6 +794,9 @@ export class SkatePark {
    * last trick was (the next's due within `LINE_GAP_S`), and since when
    * you've been all but stopped.
    */
+  /** The last flip started, and when: a second press soon after is a double. */
+  private flipping = -1;
+  private flippedAt = 0;
   private ln = { going: false, total: 0, combos: 0, tricks: 0, best: "", bestPts: 0, lastAt: 0, slowSince: 0 };
   private lineEl = el("div", "skate-line");
   /** Your board, as you've built it (skatekit.ts). */
@@ -1523,7 +1547,10 @@ export class SkatePark {
         sfx.pop(e.power);
         break;
       case "flip":
-        sfx.flip(e.kind);
+        // (A second press mid-flip, a double: the same flip again, a touch higher.)
+        sfx.flip(e.kind, this.flipping === e.kind && performance.now() - this.flippedAt < 600);
+        this.flipping = e.kind;
+        this.flippedAt = performance.now();
         break;
       case "land":
         sfx.land(e.hard);
@@ -1536,6 +1563,8 @@ export class SkatePark {
         break;
       case "trick":
         this.questTrick(e.name, e.pts);
+        // A flip done: the feet catch the board.
+        if (FLIP_NAMES_SET.has(e.name.replace(/^Double /, ""))) sfx.catchBoard(e.name.startsWith("Double "));
         // A grinds-only 1v1: a grind's worth counted at once (and its seconds held, as they go).
         if (this.duel?.grinds && this.duelGoing && Object.values(GRINDS).some((g) => e.name.startsWith(g))) {
           this.run.score += Math.round(e.pts);

@@ -21,7 +21,7 @@
 // spectators' choice), and late in a round the ring of fire closes.
 
 import { GlideDelay } from "../net/glide";
-import { Container, Graphics, Sprite, type Texture } from "pixi.js";
+import { Container, Graphics, Sprite, Texture } from "pixi.js";
 import * as arenafx from "../ambient/arenafx";
 import * as sfx from "../ambient/sfx";
 import type { EntityInfo, ServerMsg } from "../net/protocol.gen";
@@ -503,8 +503,78 @@ interface Fire {
   phase: number;
   /** How big it burns: 1 a brazier, less a torch or a candle. */
   s: number;
-  /** Its flames, drawn each frame (world px). */
-  g: Graphics;
+  /** Its flames, painted each frame (world px). */
+  g: FlameCanvas;
+}
+
+/** Colours as the canvas takes them, worked out once each. */
+const cssOf = new Map<number, string>();
+const css = (c: number) => {
+  let v = cssOf.get(c);
+  if (!v) cssOf.set(c, (v = `#${c.toString(16).padStart(6, "0")}`));
+  return v;
+};
+
+/**
+ * A fire's flames, painted pixel by pixel into a little picture of its own
+ * round it (world px): the same pixels as shapes would be, but repainting a
+ * canvas thirty times a second costs next to nothing, where shapes are
+ * built up from scratch (and thrown away) every time.
+ */
+class FlameCanvas {
+  readonly sprite: Sprite;
+  private ctx: CanvasRenderingContext2D;
+  private ox: number;
+  private oy: number;
+  private w: number;
+  private h: number;
+  private drawn = false;
+  private dirty = false;
+
+  constructor(x: number, y: number, s: number) {
+    // (Room for the core, the tongues licking off it, and the sparks and smoke rising high above.)
+    const k = Math.max(0.5, s);
+    this.w = Math.ceil(84 * k);
+    this.h = Math.ceil(140 * k);
+    this.ox = Math.round(x - this.w / 2);
+    this.oy = Math.round(y + 10 * k - this.h);
+    const c = document.createElement("canvas");
+    c.width = this.w;
+    c.height = this.h;
+    this.ctx = c.getContext("2d")!;
+    const tex = Texture.from(c);
+    tex.source.scaleMode = "nearest";
+    this.sprite = new Sprite(tex);
+    this.sprite.position.set(this.ox, this.oy);
+  }
+
+  clear(): this {
+    if (this.drawn) {
+      this.ctx.clearRect(0, 0, this.w, this.h);
+      this.drawn = false;
+      this.dirty = true;
+    }
+    return this;
+  }
+
+  rect(x: number, y: number, w: number, h: number, color: number, alpha = 1) {
+    const c = this.ctx;
+    c.globalAlpha = alpha;
+    c.fillStyle = css(color);
+    c.fillRect(x - this.ox, y - this.oy, w, h);
+    this.drawn = this.dirty = true;
+  }
+
+  /** What's painted, shown (only when it's changed). */
+  flush() {
+    if (!this.dirty) return;
+    this.dirty = false;
+    this.sprite.texture.source.update();
+  }
+
+  destroy() {
+    this.sprite.destroy({ texture: true, textureSource: true });
+  }
 }
 
 /** A tongue of flame, a spark or a wisp of smoke off a brazier (world px). */
@@ -694,7 +764,8 @@ export class ArenaShow {
   private watchName = el("span", "ar-watchname");
   private watchKey = "";
   /** The gladiators' gates (world px, the art's top-left): how open their doors are (0 shut, 1 open). */
-  private gates: { x: number; y: number; w: number; east: boolean; g: Graphics }[] = [];
+  /** The side gates (world px), and how far open each was last drawn (-1: not yet). */
+  private gates: { x: number; y: number; w: number; east: boolean; g: Graphics; drawn?: number }[] = [];
   private gatesOpen = 0;
   private flames: Flame[] = [];
   /** Whether any fire was drawn last frame (they're skipped off screen). */
@@ -779,6 +850,9 @@ export class ArenaShow {
   ) {
     const a = map.objects.find((o) => o.kind === "arena")!;
     this.arenaObj = a;
+    // (Its sounds, made ahead when there's a moment: the first horn of a disaster stopped everything to be made.)
+    arenafx.warmUp();
+    dfx.warmUp();
     this.ox = a.x + 1;
     this.oy = a.y + 1;
     const rect = (o: MapObject): Rect => ({ x: o.x - this.ox, y: o.y - this.oy, w: o.w, h: o.h });
@@ -3897,6 +3971,9 @@ export class ArenaShow {
     const o = this.gatesOpen;
     const D = SIDE_GATE_DOOR;
     for (const gate of this.gates) {
+      // (Only when they move: shut, or open, they're as they were.)
+      if (gate.drawn === o) continue;
+      gate.drawn = o;
       const g = gate.g.clear();
       const X = (x: number) => (gate.east ? gate.x + gate.w - x : gate.x + x);
       const rect = (x0: number, y0: number, x1: number, y1: number, color: number) => {
@@ -3972,10 +4049,12 @@ export class ArenaShow {
 
   /** A fire at (x, y) on something whose foot's at `foot` (world px), drawn over what's sorted at `z`. */
   private addFire(x: number, y: number, glow: Sprite, night: Sprite | null, s: number, foot: number, z = foot) {
-    const g = new Graphics();
-    g.zIndex = z;
-    this.scene.sorted.addChild(g);
-    for (const c of [g, glow, night]) {
+    const g = new FlameCanvas(x, y, s);
+    g.sprite.zIndex = z;
+    this.scene.sorted.addChild(g.sprite);
+    // (Light, not a thing: it casts no shadow, hides no lamp, and a tap goes through it.)
+    this.scene.shines(g.sprite);
+    for (const c of [g.sprite, glow, night]) {
       if (!c) continue;
       this.scene.standOn(c, foot);
       this.scene.standsOnTop(c, x);
@@ -4003,7 +4082,7 @@ export class ArenaShow {
     if (!anySeen && !this.flames.length) {
       if (this.firesShown) {
         for (const f of this.fires) {
-          f.g.clear();
+          f.g.clear().flush();
           f.glow.visible = false;
         }
         this.firesShown = false;
@@ -4051,7 +4130,7 @@ export class ArenaShow {
           const half = r * Math.pow(1 - k, 0.75) * (1 + 0.14 * Math.sin(t * 17 + yy * 0.7 + f.phase));
           const sway = Math.sin(t * 6 + yy * 0.35 + f.phase) * k * 3 * s;
           if (half < 0.5) continue;
-          g.rect(Math.round(f.x - half + sway), Math.round(f.y - yy), Math.max(1, Math.round(half * 2)), 1).fill({ color });
+          g.rect(Math.round(f.x - half + sway), Math.round(f.y - yy), Math.max(1, Math.round(half * 2)), 1, color);
         }
       }
       // The glow breathing; brighter as the flames leap.
@@ -4070,13 +4149,14 @@ export class ArenaShow {
       if (p.kind === 0) {
         const color = a < 0.18 ? 0xfff4c4 : a < 0.4 ? 0xffd23f : a < 0.65 ? 0xff9a3f : a < 0.85 ? 0xff4f1a : 0x8a2a10;
         const s = Math.max(1, Math.round(p.size * (1 - a * 0.7)));
-        g.rect(Math.round(p.x), Math.round(p.y), s, s).fill({ color, alpha: a > 0.85 ? (1 - a) / 0.15 : 1 });
+        g.rect(Math.round(p.x), Math.round(p.y), s, s, color, a > 0.85 ? (1 - a) / 0.15 : 1);
       } else if (p.kind === 1) {
-        g.rect(Math.round(p.x), Math.round(p.y), 1, 1).fill({ color: a < 0.5 ? 0xffe8a0 : 0xff9a3f, alpha: 1 - a });
+        g.rect(Math.round(p.x), Math.round(p.y), 1, 1, a < 0.5 ? 0xffe8a0 : 0xff9a3f, 1 - a);
       } else {
-        g.rect(Math.round(p.x) - 1, Math.round(p.y) - 1, p.size, p.size).fill({ color: 0x4a4040, alpha: 0.22 * (1 - a) });
+        g.rect(Math.round(p.x) - 1, Math.round(p.y) - 1, p.size, p.size, 0x4a4040, 0.22 * (1 - a));
       }
     }
+    for (const f of this.fires) f.g.flush();
   }
 
   // ---- effects ---------------------------------------------------------------------

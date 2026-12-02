@@ -4,7 +4,7 @@
 // punched in the sand, stones pattering down); and the lions: a chesty growl
 // when they come for you, a great roar out of the gate, claws, a yelp.
 
-import { burst, at, drone, hit, mode, pick, play, render, tone } from "./sfx";
+import { burst, at, drone, hit, mode, pick, play, render, tone, prepare } from "./sfx";
 
 const rand = (lo: number, hi: number) => lo + Math.random() * (hi - lo);
 
@@ -423,8 +423,9 @@ function renderAcid(): AudioBuffer {
 /** The acid rain begins; returns the way to stop it. */
 export function acidRain(vol = 1): () => void {
   const t = at(0);
-  tone(t, 1.6, 0.05 * vol, "sine", 90, 60);
-  return drone(pick("disaster-acid", renderAcid, 1), 0.26 * vol, 6000);
+  tone(t, 1.6, 0.03 * vol, "sine", 90, 60);
+  // (Kept low: it goes on a while, under everything else.)
+  return drone(pick("disaster-acid", renderAcid, 1), 0.1 * vol, 6000);
 }
 
 function renderSizzle(): AudioBuffer {
@@ -435,7 +436,7 @@ function renderSizzle(): AudioBuffer {
 
 /** It burns. */
 export function sizzle(vol = 1) {
-  play(pick("disaster-sizzle", renderSizzle, 3), at(0), 0.3 * vol, { wet: 0.06 });
+  play(pick("disaster-sizzle", renderSizzle, 3), at(0), 0.13 * vol, { wet: 0.06 });
 }
 
 // ---- the little scorpions ----
@@ -506,4 +507,36 @@ function renderSquish(): AudioBuffer {
 /** Done for. */
 export function thiefSquish(vol = 1) {
   play(pick("thief-squish", renderSquish, 2), at(0), 0.5 * vol, { wet: 0.08 });
+}
+
+/** Every one of these sounds, made ahead when there's a moment (so none stops a fight the first time it's heard). */
+export function warmUp() {
+  prepare("disaster-horn", renderHorn, 1);
+  prepare("disaster-quake", renderQuake, 2);
+  prepare("disaster-churn", renderChurn, 1);
+  prepare("disaster-whistle", renderWhistle, 3);
+  prepare("disaster-impact", renderImpact, 4);
+  prepare("disaster-roar", renderRoar, 3);
+  prepare("disaster-growl", renderGrowl, 3);
+  prepare("disaster-pounce", renderPounce, 3);
+  prepare("disaster-claws", renderClaws, 3);
+  prepare("disaster-yelp", renderYelp, 3);
+  prepare("disaster-death", renderDeath, 2);
+  prepare("disaster-grind", renderGrind, 1);
+  prepare("disaster-sink", renderSink, 1);
+  prepare("disaster-rise", renderRise, 1);
+  prepare("disaster-screech", renderScreech, 2);
+  prepare("disaster-hiss", renderHiss, 2);
+  prepare("disaster-sting", renderSting, 3);
+  prepare("disaster-dart", renderDart, 3);
+  prepare("disaster-poison", renderPoison, 2);
+  prepare("disaster-chitin", renderChitin, 3);
+  prepare("disaster-rattle", renderDeathRattle, 1);
+  prepare("disaster-acid", renderAcid, 1);
+  prepare("disaster-sizzle", renderSizzle, 3);
+  prepare("thief-skitter", renderSkitter, 3);
+  prepare("thief-peek", renderPeek, 2);
+  prepare("thief-hook", renderHook, 2);
+  prepare("thief-sting", renderThiefSting, 2);
+  prepare("thief-squish", renderSquish, 2);
 }

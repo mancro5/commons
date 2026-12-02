@@ -464,6 +464,23 @@ async fn buy(
         .get(req.item)
         .and_then(Item::buy)
         .ok_or_else(|| ApiError::bad_request("not_sold", "The market doesn't sell that."))?;
+    // Gear in tiers (Scooby's): one of each, and each upgrade only on top of the one before.
+    let item = state.catalog.get(req.item).unwrap();
+    let once = item.meta.get("once").and_then(|v| v.as_bool()) == Some(true);
+    let needs = item.meta_i64("needs").map(|v| v as i32);
+    if once || needs.is_some() {
+        let mut conn = state.db.acquire().await.map_err(db_err)?;
+        let want: Vec<i32> = std::iter::once(req.item).chain(needs).collect();
+        let have = totals(&mut conn, player, &want).await.map_err(db_err)?;
+        let owns = |id: i32| have.iter().any(|&(i, q)| i == id && q > 0);
+        if once && (req.qty > 1 || owns(req.item)) {
+            return Err(ApiError::bad_request("have_one", "You've got one of those already."));
+        }
+        if let Some(n) = needs.filter(|&n| !owns(n)) {
+            let name = state.catalog.get(n).map(|i| i.name.as_str()).unwrap_or("the one before");
+            return Err(ApiError::bad_request("needs", format!("You need the {name} first.")));
+        }
+    }
     let ops = [
         Op {
             item: COIN,

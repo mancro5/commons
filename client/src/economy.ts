@@ -53,6 +53,29 @@ export interface FishQuest {
   ends: number;
 }
 
+/** A dive the server's set down (server `scuba`): the scrap on the bottom, the fish about, whether the Wels catfish lurks there. */
+export interface ScubaDive {
+  dive: string;
+  air: number;
+  junk: number[];
+  fish: number[];
+  wels: boolean;
+  /** The catfish's size: 0 plain, 1 orange-eyed and bigger, 2 red-eyed and huge. */
+  size?: number;
+  /** What the pond's laid out by: shared by everyone diving it together. */
+  seed?: string;
+  /** A treasure chest on the bottom, if there's one: its coins and what else is in it. */
+  chest?: { coins: number; items: number[] } | null;
+}
+
+/** Scooby's gear, each in three tiers (worst first), and what a diver brings up from a Wels catfish. */
+export const SCUBA_KITS = [1400, 1401, 1402];
+export const HARPOONS = [1403, 1404, 1405];
+export const FLIPPERS = [1406, 1407, 1408];
+export const WELS_CATFISH = 1409;
+/** Scooby's mask, snorkel and tank, to wear (an accessory). */
+export const SCUBA_MASK = 1410;
+
 export const COIN = 1;
 /** The arcade's tickets (protocol `arcade::TICKET`). */
 export const TICKET = 900;
@@ -167,6 +190,18 @@ export class Economy {
 
   async buy(item: number, qty: number) {
     this.applyResult(await this.auth.send<Applied>("/api/market/buy", { item, qty, key: crypto.randomUUID() }));
+  }
+
+  /** Down into a pond in scuba gear (server `scuba`): what's down there, and how long the air lasts (s). */
+  scubaStart(pond: "small" | "medium" | "large"): Promise<ScubaDive> {
+    return this.auth.send<ScubaDive>("/api/scuba/start", { pond });
+  }
+
+  /** Up again with what was got (each by its place in the dive's lists): what's now in the bag. */
+  async scubaFinish(dive: string, junk: number[], fish: number[], wels: boolean, chest = false): Promise<Applied> {
+    const r = await this.auth.send<Applied>("/api/scuba/finish", { dive, junk, fish, wels, chest });
+    this.applyResult(r);
+    return r;
   }
 
   /** The arcade's prize shelf: each prize's item and price in tickets (`once`: kept for good, won once). */

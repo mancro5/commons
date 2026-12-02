@@ -2985,6 +2985,48 @@ export function avatarTexture(look: number, frame: AvatarFrame, style = 0, mask 
   return t;
 }
 
+/** The mall accessory that's Scooby's scuba mask, snorkel and tank (item `scuba_mask`). */
+export const SCUBA_KIT_CODE = 4;
+
+/** The scuba kit, behind (on a 24×34 avatar): an air tank on the back, its valve up over the shoulder. */
+export function scubaKitBehind(ctx: CanvasRenderingContext2D) {
+  const o = PALETTE.outline;
+  px(ctx, o, 1, 12, 7, 15);
+  px(ctx, "#f2c230", 2, 13, 5, 13);
+  px(ctx, "#fff0a0", 2, 13, 1, 12);
+  px(ctx, "#b8901c", 6, 13, 1, 13);
+  px(ctx, "#2a6fd6", 2, 18, 5, 1);
+  px(ctx, o, 3, 9, 3, 4);
+  px(ctx, "#9aa0aa", 4, 10, 1, 2);
+}
+
+/** The scuba kit, in front: the mask over the eyes, its strap, the snorkel up the side of the head. */
+export function scubaKitInFront(ctx: CanvasRenderingContext2D) {
+  const o = PALETTE.outline;
+  // The strap, round the back of the head.
+  px(ctx, "#1c2a3a", 5, 8, 1, 3);
+  px(ctx, "#1c2a3a", 18, 8, 1, 3);
+  // The mask: a black rubber frame, two panes of sea-blue glass, a glint, the nose pocket.
+  px(ctx, o, 6, 7, 13, 6);
+  px(ctx, "#2a3a48", 7, 8, 11, 4);
+  px(ctx, "#5fd0e8", 8, 8, 4, 3);
+  px(ctx, "#5fd0e8", 13, 8, 4, 3);
+  px(ctx, "#bff4ff", 8, 8, 2, 1);
+  px(ctx, "#bff4ff", 13, 8, 2, 1);
+  px(ctx, "#2a8aa8", 11, 10, 1, 1);
+  px(ctx, "#2a8aa8", 16, 10, 1, 1);
+  px(ctx, o, 11, 11, 3, 2);
+  px(ctx, "#2a3a48", 12, 11, 1, 1);
+  // The snorkel: its mouthpiece in the mouth, the tube up the side of the head, an orange top.
+  px(ctx, o, 14, 13, 5, 2);
+  px(ctx, "#2a3a48", 15, 13, 3, 1);
+  px(ctx, o, 18, 2, 3, 13);
+  px(ctx, "#ff8a1a", 19, 3, 1, 11);
+  px(ctx, "#ffc27a", 19, 3, 1, 4);
+  px(ctx, o, 17, 0, 4, 3);
+  px(ctx, "#ff5a1a", 18, 1, 2, 1);
+}
+
 /** What's worn from the mall, from a `style` (a byte per slot, 0: none). */
 export function styleParts(style: number) {
   return { outfit: style & 0xff, hat: (style >>> 8) & 0xff, accessory: (style >>> 16) & 0xff, skin: (style >>> 24) & 0xff };
@@ -3055,7 +3097,10 @@ export function avatarCanvas(look: number, frame: AvatarFrame, style = 0, mask =
   // A full-body skin from the mall: the suit in the basic poses (walking,
   // sprinting, sitting; standing for the rest).
   if (m.skin) {
+    // (The scuba kit goes on over a suit too: the tank on its back, the mask and snorkel over its face.)
+    if (m.accessory === SCUBA_KIT_CODE) scubaKitBehind(ctx);
     drawSkin(ctx, m.skin, frame <= 3 || frame === 5 || frame === 6 || frame === 16 || frame === 17 || frame in SKATE_CROUCH ? (frame as SkinFrame) : 0, p.skinColor);
+    if (m.accessory === SCUBA_KIT_CODE) scubaKitInFront(ctx);
     canvasCache.set(key, c);
     return c;
   }
@@ -3151,6 +3196,7 @@ export function avatarCanvas(look: number, frame: AvatarFrame, style = 0, mask =
     px(ctx, o, 3, 15, 18, 10);
     px(ctx, "#a0703f", 4, 16, 16, 8);
   }
+  if (m.accessory === SCUBA_KIT_CODE) scubaKitBehind(ctx);
   if (m.accessory === 2) {
     // Butterfly wings, behind.
     for (const [x, dir] of [[0, 1], [17, -1]] as [number, number][]) {
@@ -3433,6 +3479,8 @@ export function avatarCanvas(look: number, frame: AvatarFrame, style = 0, mask =
     px(ctx, "#c8553d", 13, 15, 2, 2);
     px(ctx, "#8f3a2b", 12, 16, 1, 1);
   }
+
+  if (m.accessory === SCUBA_KIT_CODE) scubaKitInFront(ctx);
 
   // ---- accessories in front ----
   switch (p.accessory) {

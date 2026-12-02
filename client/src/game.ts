@@ -61,6 +61,7 @@ import { type PetGain, PetGains } from "./world/petgains";
 import { FlopShows } from "./world/flopfx";
 import { FountainFx } from "./world/fountainfx";
 import { PondFx } from "./world/pondfx";
+import { Docks } from "./world/docks";
 import { LuckyCrate } from "./world/luckyfx";
 import { LURE, LureShows } from "./world/lurefx";
 import { LaneBalls } from "./world/bowlfx";
@@ -107,7 +108,7 @@ import { isRamped, posAt, type TileXY, VESPA_SPEED_X10, WALK_SPEED_X10, endT, gl
 import { compress, findPath, route } from "./world/path";
 import { Props } from "./world/props";
 import { giftBoxTexture } from "./world/items";
-import { TILE } from "./world/art";
+import { SCUBA_KIT_CODE, TILE } from "./world/art";
 import { encodeLook } from "./world/look";
 import { Milestones } from "./world/milestones";
 import { Scene } from "./world/scene";
@@ -128,6 +129,13 @@ import { JukeboxMusic, JukeboxPanel } from "./activities/jukebox";
 import { PET_SPOTS, SEATS, TANKS, TOGGLES, WALK_OVER } from "./world/housewares";
 import { WALLS } from "./world/cozyart";
 import type { SalvageGame } from "./ui/salvage";
+import type { Dived, ScubaGame, Thing } from "./ui/scuba";
+import { ScubaShopPanel, tierOf } from "./ui/scubashop";
+import { revealHaul } from "./ui/haulreveal";
+import { Scooby } from "./world/scooby";
+import { type Pond, pondAt } from "./world/ponds";
+import * as scubafx from "./ambient/scubasfx";
+import { FLIPPERS, HARPOONS, SCUBA_KITS, type ScubaDive, WELS_CATFISH } from "./economy";
 import { settings } from "./settings";
 import type { LeaderboardPanel } from "./ui/leaderboard";
 import { LeaderSigns } from "./world/leadersigns";
@@ -209,6 +217,7 @@ export interface Ui {
   plot: PlotMenu;
   reel: ReelGame;
   salvage: SalvageGame;
+  scuba: ScubaGame;
   place: PlaceBanner;
   menu: ActionMenu;
   life: HomeLife;
@@ -511,6 +520,8 @@ export class Game {
   private keyPressAt: Record<string, number> = {};
   /** The last tap on the water (a second one quickly after offers a lure). */
   private waterTap: { t: TileXY; at: number } | null = null;
+  /** A single tap's cast, waiting to see if a second tap comes (see the water's taps). */
+  private castLater = 0;
   /** Where we stood when the lure's menu came up (walking off closes it). */
   private lureMenuFrom: TileXY | null = null;
   /** Our line in is the magnet (its bite is the salvage game). */
@@ -590,6 +601,15 @@ export class Game {
   /** Garden plots, watered or not, as last seen (to show a can being used). */
   private wateredSeen = new Map<string, boolean>();
   private clerk: Clerk | null = null;
+  /** Scooby the Scuba Diver, by the pond (the city), and his shop. */
+  private scooby: Scooby | null = null;
+  private scubaShop: ScubaShopPanel | null = null;
+  /**
+   * A dive under way: walking to the shore, wading in, under (the dive
+   * itself, `ui.scuba`), and coming back out. `dive`: what the server set
+   * down for it, once it's said.
+   */
+  private diving: { phase: "walk" | "suit" | "wade" | "under" | "emerge"; spot: TileXY; water: TileXY; pond: Pond; at: number; dive: ScubaDive | null; failed: boolean; splashed: boolean; style0: number | null } | null = null;
   /** In the Library's hall or one of its wings. */
   private libraryRoom: LibraryRoom | null = null;
   /** Your three hands while a rock paper scissors match waits on your pick. */
@@ -667,6 +687,9 @@ export class Game {
   private francy: Francy | null = null;
   /** The stones round Franci's pond, and its frogs. */
   private pond: PondFx | null = null;
+  private docks: Docks | null = null;
+  /** Others down diving (when last heard of): hidden from the bank. */
+  private underwater = new Map<number, number>();
   private shineFx: ShineFx | null = null;
   /** Which fisherman the shop was opened from (they answer when you buy or sell). */
   private shopFrom: "pier" | "franci" = "pier";
@@ -868,6 +891,10 @@ export class Game {
       this.leaderSigns = signs;
       void ui.leaders.load().then(() => signs.update(ui.leaders.data)).catch(() => {});
     }
+    // Docks and bridges, up off the ground: decks you step up onto.
+    this.docks = new Docks(this.scene, map);
+    const docks = this.docks;
+    this.scene.standHeight = (x, y) => docks.heightAt(x, y);
     // Fisherman Franci, fishing off his dock on the little pond by the Apartments
     // (his catches leap out of the water to him, as yours do).
     const francySpot = map.objects.find((o) => o.kind === "francy");
@@ -888,10 +915,16 @@ export class Game {
       );
       if (pond.active) {
         this.pond = pond;
+        this.scene.setPool(pond.pool());
         // (Lures in it stay on its water, off its stones.)
         this.lures.wet = (x, y) => pond.wetAt(x, y);
         this.lures.over = () => pond.edgeLayer;
       }
+    }
+    // Scooby the Scuba Diver, on the pond's shore (and now and then swimming across it).
+    if (zoneId === "city") {
+      this.scooby = Scooby.on(map, this.scene, labels);
+      if (this.scooby) this.scubaShop = new ScubaShopPanel(ui.eco, (name) => this.scooby?.say(name ? `The ${name}! Oh, you'll love it down there.` : "Lovely!"));
     }
     // The fisherman stands still on his spot (a one-tile "counter" just below it).
     const fisher = map.objects.find((o) => o.kind === "fisherman");
@@ -1982,6 +2015,22 @@ export class Game {
     el.append(coin, label);
     document.body.appendChild(el);
     window.setTimeout(() => el.remove(), 1700);
+  }
+
+  /** Tapping Scooby (on the shore, or his snorkel out on the water): a word from him, and his shop. */
+  private tapScooby(sx: number, sy: number): boolean {
+    if (!this.scooby) return false;
+    const w = this.scene.screenToWorld(sx, sy);
+    if (!this.scooby.hit(w.x / TILE, w.y / TILE)) return false;
+    this.scooby.chat();
+    const self = this.self;
+    const meet = this.scooby.meetAt(self?.destination ?? { x: 0, y: 0 });
+    if (self && cheb(this.standing ?? self.destination, meet) > 2) {
+      const near = nearestWalkable(this.scene.map, meet.x, meet.y, 2);
+      if (near) this.moveTo(near, true);
+    }
+    if (this.scubaShop) this.near(this.scubaShop, meet, 6).show();
+    return true;
   }
 
   /** Tapping Fisherman Franci: a word from him, and his shop (sell fish, buy the rod and lures). */
@@ -3856,6 +3905,27 @@ export class Game {
       case "ArenaState":
         this.arena?.onState(m);
         break;
+      case "Diver": {
+        // (Down there, not standing on the bank: their figure on land fades out till they're back up.)
+        const who = this.avatars.get(m.id);
+        if (who) {
+          who.setFade(m.state ? 0 : 1);
+          if (m.state) this.underwater.set(m.id, performance.now());
+          else this.underwater.delete(m.id);
+        }
+        // Someone diving: shown if they're down in the pond you're in.
+        const d = this.diving;
+        if (!d || d.phase !== "under" || !this.ui.scuba.open || m.pond !== d.pond.x0 * 1000 + d.pond.y0) break;
+        const a = this.avatars.get(m.id);
+        this.ui.scuba.diver(m.id, m.x, m.y - 64, m.pose, m.tilt, m.state, a?.info.look ?? 0, a?.info.style ?? 0, a?.info.name ?? "Diver");
+        break;
+      }
+      case "DiverSync": {
+        // What someone diving in your pond has to tell your dive.
+        const d = this.diving;
+        if (d && d.phase === "under" && this.ui.scuba.open && m.pond === d.pond.x0 * 1000 + d.pond.y0) this.ui.scuba.sync(m.id, m.data);
+        break;
+      }
       case "GolfBall":
       case "GolfBoard":
       case "GolfDuel":
@@ -4410,6 +4480,7 @@ export class Game {
       if (this.tapCaretaker(e.global.x, e.global.y)) return;
       if (this.tapTrainer(e.global.x, e.global.y)) return;
       if (this.tapClerk(e.global.x, e.global.y)) return;
+      if (this.tapScooby(e.global.x, e.global.y)) return;
       if (this.tapFrancy(e.global.x, e.global.y)) return;
       if (this.tapAvatar(e.global.x, e.global.y)) return;
       // In a rowboat, a tap is where to row (rowTo finds the water by it).
@@ -4456,7 +4527,7 @@ export class Game {
       }
       if (isTyping(e)) return;
       // The salvage game has the keys (A D / arrows steer, Space / W / Enter hold): no walking off.
-      if (this.ui.salvage.open) return;
+      if (this.ui.salvage.open || this.ui.scuba.open) return;
       if (e.key === "Enter") {
         e.preventDefault();
         this.hud.focusChat();
@@ -4832,7 +4903,9 @@ export class Game {
     }
     // Map objects: the drawn art reaches a couple of tiles above the footprint.
     // (Not the arena's ring: you walk about inside it; its sign is what you tap.)
-    const obj = map.objects.find((o) => !MARKERS.has(o.kind) && o.kind !== "arena" && t.x >= o.x && t.x < o.x + o.w && t.y >= o.y - (LOW_REACH.has(o.kind) ? 1 : 2) && t.y < o.y + o.h && (o.kind !== "fountain" || this.onFountain(o)));
+    // (Not on a tap at the sky: that's only clamped to the far ground, not on anything there.)
+    const sky = !!this.tapPoint && this.scene.inSky(this.tapPoint.x, this.tapPoint.y);
+    const obj = sky ? undefined : map.objects.find((o) => !MARKERS.has(o.kind) && o.kind !== "arena" && t.x >= o.x && t.x < o.x + o.w && t.y >= o.y - (LOW_REACH.has(o.kind) ? 1 : 2) && t.y < o.y + o.h && (o.kind !== "fountain" || this.onFountain(o)));
     if (obj?.kind === "leaderboard") {
       if (cheb(this.standing ?? self.destination, { x: obj.x, y: obj.y }) > 3) {
         const spot = nearestWalkable(map, obj.x, obj.y + 1, 2);
@@ -5228,11 +5301,36 @@ export class Game {
       const wall = performance.now();
       const twice = !!this.waterTap && wall - this.waterTap.at < DOUBLE_TAP_MS && cheb(this.waterTap.t, t) <= 1;
       this.waterTap = twice ? null : { t, at: wall };
+      // (The second tap of two: the first one's cast, held back in case of this, doesn't happen.)
+      if (twice) window.clearTimeout(this.castLater);
       const lures = ui.eco.qty(LURE_ITEM);
       const golds = ui.eco.qty(GOLD_LURE_ITEM);
       const metals = ui.eco.qty(MAGNET_LURE_ITEM);
       const legends = ui.eco.qty(GOLD_MAGNET_LURE_ITEM);
       const magnet = ui.eco.qty(MAGNET_ITEM) > 0;
+      // Tapped twice with a scuba kit, on a pond big enough: a dive (and whatever else there is to do here).
+      const pond = pondAt(map, t.x, t.y);
+      const kit = tierOf(ui.eco, SCUBA_KITS);
+      if (twice && pond && kit >= 0 && this.zoneId === "city") {
+        if (lures + golds + metals + legends > 0) {
+          this.lures.previewAt(t);
+          this.lureMenuFrom = this.self ? { ...this.self.destination } : null;
+        }
+        const name = pond.size === "large" ? "the Lake" : pond.size === "medium" ? "the Pond" : "the little pond";
+        const opts: [string, () => void][] = [[`🤿 Scuba dive into ${name}`, () => this.startDive(t, pond)]];
+        if (magnet) opts.push(["🧲 Drop the magnet", () => this.fish(t, true)]);
+        if (legends > 0) opts.push([`👑 Throw a Legendary Magnet Lure (${legends} left)`, () => this.throwLure(t, LURE.GOLD_MAGNET)]);
+        if (metals > 0) opts.push([`🧲 Throw a Glimmering Magnet Lure (${metals} left)`, () => this.throwLure(t, LURE.MAGNET)]);
+        if (golds > 0) opts.push([`🌟 Throw a Legendary Lure (${golds} left)`, () => this.throwLure(t, LURE.GOLD)]);
+        if (lures > 0) opts.push([`✨ Throw a Glimmer Lure (${lures} left)`, () => this.throwLure(t, LURE.GLIMMER)]);
+        const air = [45, 75, 110][kit];
+        this.near(ui.menu, t, 6).showWith(
+          "🤿 Scuba dive",
+          pond.size === "small" ? `A shallow little pond: ${air}s of air, and easy finds.` : pond.size === "medium" ? `The Pond, 12 m deep: ${air}s of air. Better finds… and something lives on the bottom.` : `The Lake, 26 m and black at the bottom: ${air}s of air. The best finds, and the biggest thing down there.`,
+          opts,
+        );
+        return true;
+      }
       // Tapped twice with only the magnet: just the magnet on offer.
       if (twice && magnet && lures + golds + metals + legends === 0) {
         this.near(ui.menu, t, 6).showWith("🧲 Salvage Magnet", "Scrap off the bottom: it takes a while to find something.", [["🧲 Drop the magnet", () => this.fish(t, true)]]);
@@ -5264,7 +5362,12 @@ export class Game {
         );
         return true;
       }
-      this.fish(t);
+      // One tap casts the line. With something a second tap would offer (a dive, the magnet, lures),
+      // it waits that long first: two taps are for those, and mustn't cast as well.
+      const offers = magnet || lures + golds + metals + legends > 0 || (!!pond && kit >= 0 && this.zoneId === "city");
+      window.clearTimeout(this.castLater);
+      if (offers && !twice) this.castLater = window.setTimeout(() => this.fish(t), DOUBLE_TAP_MS);
+      else this.fish(t);
       return true;
     }
     if (ground === "soil") {
@@ -5272,6 +5375,208 @@ export class Game {
       return true;
     }
     return false;
+  }
+
+  /** Down into `pond` at `water`: to the shore, in, and under. */
+  private startDive(water: TileXY, pond: Pond) {
+    const self = this.self;
+    if (!self || this.diving || this.ui.scuba.open) return;
+    if (self.state === FISHING) return this.hud.toast("Reel in first.", 2500);
+    const spot = this.castSpot(water, self.destination);
+    if (!spot) return this.hud.toast("Find a spot on the shore.");
+    if (cheb(this.standing ?? self.destination, spot) > 0) this.moveTo(spot, true);
+    // The water nearest that bit of shore, to wade into.
+    let into = water;
+    let best = Infinity;
+    for (let dy = -2; dy <= 2; dy++)
+      for (let dx = -2; dx <= 2; dx++) {
+        const x = spot.x + dx;
+        const y = spot.y + dy;
+        const d = Math.hypot(dx, dy);
+        if (pond.has(x, y) && d < best) {
+          best = d;
+          into = { x, y };
+        }
+      }
+    const d: NonNullable<Game["diving"]> = { phase: "walk", spot, water: into, pond, at: performance.now(), dive: null, failed: false, splashed: false, style0: null };
+    this.diving = d;
+    this.ui.eco
+      .scubaStart(pond.size)
+      .then((r) => {
+        if (this.diving === d) d.dive = r;
+      })
+      .catch((e) => {
+        if (this.diving !== d) return;
+        d.failed = true;
+        this.hud.toast(e instanceof Error ? e.message : "The water's not having you just now.", 3500);
+      });
+  }
+
+  /** Each frame of a dive's walk, wade, and coming back out. */
+  private stepDive(wallNow: number) {
+    const d = this.diving;
+    const self = this.self;
+    if (!d || !self) return;
+    const smooth = (e0: number, e1: number, x: number) => {
+      const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+      return t * t * (3 - 2 * t);
+    };
+    const facing = (d.water.x >= d.spot.x ? 1 : -1) as 1 | -1;
+    if (d.phase === "walk") {
+      // (Walked off somewhere else, or never got there.)
+      if (d.failed || wallNow - d.at > 15000 || (!self.moving && cheb(self.destination, d.spot) > 0)) {
+        this.diving = null;
+        return;
+      }
+      if (!self.moving && Math.abs(self.pos.x - d.spot.x) < 0.05 && Math.abs(self.pos.y - d.spot.y) < 0.05) {
+        d.phase = "suit";
+        d.at = wallNow;
+        scubafx.suitUp();
+        this.hud.toast("🤿 Suiting up…", 1800);
+      }
+      return;
+    }
+    if (d.phase === "suit") {
+      // Suiting up on the bank: a hop, the tank on, the mask down, a thumbs up at the water.
+      const k = Math.min(1, (wallNow - d.at) / 2000);
+      if (k > 0.35 && d.style0 === null) {
+        d.style0 = self.info.style;
+        self.info.style = ((self.info.style & ~(0xff << 16)) | (SCUBA_KIT_CODE << 16)) >>> 0;
+        this.scooby?.splash((d.spot.x + 0.5) * TILE, (d.spot.y + 0.6) * TILE, 6);
+      }
+      const hop = k < 0.35 ? Math.sin((k / 0.35) * Math.PI) * 6 : k < 0.55 ? Math.sin(((k - 0.35) / 0.2) * Math.PI) * 3 : 0;
+      self.setArena({ x: d.spot.x, y: d.spot.y, facing, frame: null, walking: false, hurt: false, lift: hop });
+      if (d.failed) {
+        this.suitOff(d);
+        self.setArena(null);
+        this.diving = null;
+        return;
+      }
+      if (k >= 1) {
+        d.phase = "wade";
+        d.at = wallNow;
+      }
+      return;
+    }
+    if (d.phase === "wade") {
+      // Into the water, sinking as you go; a splash as you go under.
+      const k = Math.min(1, (wallNow - d.at) / 1800);
+      const x = d.spot.x + (d.water.x - d.spot.x) * k;
+      const y = d.spot.y + (d.water.y - d.spot.y) * k;
+      self.setArena({ x, y, facing, frame: null, walking: k < 1, hurt: false, lift: -14 * k * k });
+      self.setFade(1 - smooth(0.5, 1, k));
+      if (k > 0.7 && !d.splashed) {
+        d.splashed = true;
+        sfx.splash(0.8);
+        this.scooby?.splash((x + 0.5) * TILE, (y + 0.8) * TILE, 12);
+      }
+      if (d.failed) {
+        self.setArena(null);
+        self.setFade(1);
+        this.suitOff(d);
+        this.diving = null;
+        return;
+      }
+      if (k >= 1 && d.dive) {
+        d.phase = "under";
+        const dive = d.dive;
+        const eco = this.ui.eco;
+        const thing = (id: number): Thing => {
+          const it = eco.items.get(id);
+          return { id, key: it?.key ?? "rusty_can", kind: it?.kind ?? "scrap", name: it?.name ?? "something", rarity: it?.rarity ?? 0 };
+        };
+        void this.ui.scuba.cover().then(() => {
+          if (this.diving !== d) return;
+          // (Passed on to anyone else down in the same pond.)
+          const key = d.pond.x0 * 1000 + d.pond.y0;
+          this.ui.scuba.onMove = (x, y, pose, tilt, state) => this.socket?.send({ t: "ScubaMove", pond: key, x, y, pose, tilt, state });
+          // (And what your dive tells theirs: the creatures your game runs for everyone, your harpoon line.)
+          this.ui.scuba.me = this.selfId;
+          this.ui.scuba.onSync = (data) => this.socket?.send({ t: "ScubaSync", pond: key, data });
+          this.ui.scuba.play(
+            {
+              dive,
+              pond: d.pond.size,
+              junk: dive.junk.map(thing),
+              fish: dive.fish.map(thing),
+              chest: dive.chest ? { coins: dive.chest.coins, items: dive.chest.items.map(thing) } : null,
+              wels: dive.wels ? thing(WELS_CATFISH) : null,
+              harpoon: tierOf(eco, HARPOONS),
+              flippers: tierOf(eco, FLIPPERS),
+              kit: Math.max(0, tierOf(eco, SCUBA_KITS)),
+              look: self.info.look,
+              style: self.info.style,
+              dark: this.daynight.outdoors ? this.daynight.dark : 0,
+              hour: this.daynight.hour(),
+            },
+            (r) => this.diveDone(d, dive, r),
+          );
+        });
+      }
+      return;
+    }
+    if (d.phase === "emerge") {
+      // Up out of the water, and back onto the shore.
+      const k = Math.min(1, (wallNow - d.at) / 1600);
+      const x = d.water.x + (d.spot.x - d.water.x) * k;
+      const y = d.water.y + (d.spot.y - d.water.y) * k;
+      self.setArena({ x, y, facing: (-facing) as 1 | -1, frame: null, walking: k < 1, hurt: false, lift: -14 * (1 - k) * (1 - k) });
+      self.setFade(smooth(0, 0.5, k));
+      if (k >= 1) {
+        self.setArena(null);
+        self.setFade(1);
+        this.suitOff(d);
+        this.diving = null;
+      }
+    }
+  }
+
+  /** Out of the scuba kit again: back as you were dressed. */
+  private suitOff(d: NonNullable<Game["diving"]>) {
+    if (d.style0 === null || !this.self) return;
+    this.self.info.style = d.style0;
+    d.style0 = null;
+  }
+
+  /** Back up from a dive: what came up with you (none, if you blacked out down there). */
+  private diveDone(d: NonNullable<Game["diving"]>, dive: ScubaDive, r: Dived) {
+    d.phase = "emerge";
+    d.at = performance.now();
+    scubafx.surface();
+    this.scooby?.splash((d.water.x + 0.5) * TILE, (d.water.y + 0.8) * TILE, 10);
+    const eco = this.ui.eco;
+    if (r.lost) {
+      void eco.scubaFinish(dive.dive, [], [], false).catch(() => {});
+      this.hud.toast("😵 You blacked out down there… Scooby fished you out. Everything you found sank back to the bottom.", 5000);
+      this.scooby?.say("You gave me a fright! Watch that air gauge!");
+      return;
+    }
+    // How it went down there.
+    const st = r.stats;
+    const mm = st ? `${Math.floor(st.time / 60)}:${String(Math.floor(st.time % 60)).padStart(2, "0")}` : "";
+    const summary = st ? [`⏱ ${mm}`, `▼ ${st.depth.toFixed(1)} m`, st.hits ? `🎯 ${st.hits} hits` : "", st.closeCalls ? `💨 ${st.closeCalls} near misses` : "", st.escapes ? `🛡 ${st.escapes} escapes` : "", st.slain ? `☠ ${st.slain} slain` : ""].filter(Boolean).join("  ·  ") : "";
+    if (!r.junk.length && !r.fish.length && !r.wels && !r.chest) {
+      void eco.scubaFinish(dive.dive, [], [], false).catch(() => {});
+      revealHaul("🤿 Back up, empty-handed this time", [], 0, summary);
+      return;
+    }
+    void eco
+      .scubaFinish(dive.dive, r.junk, r.fish, r.wels, r.chest)
+      .then((a) => {
+        // What came up, one thing at a time: the commonest first, the rarest last.
+        const coins = a.added.filter(([id]) => id === COIN).reduce((t, [, n]) => t + n, 0);
+        const things = a.added
+          .filter(([id]) => id !== COIN)
+          .map(([id, n]) => {
+            const it = eco.items.get(id);
+            return { key: it?.key ?? "rusty_can", kind: it?.kind ?? "scrap", name: it?.name ?? eco.name(id), rarity: it?.rarity ?? 0, n };
+          });
+        revealHaul("🤿 Back up with…", things, coins, summary);
+        if (a.firsts.length) this.hud.toast("📖 New in your album!", 3000);
+        if (r.wels) this.scooby?.say((dive.size ?? 0) >= 2 ? "THE RED-EYED ONE?! Nobody's ever... you're mad!" : "You got the big fella?! I don't believe it!");
+        else if (r.chest) this.scooby?.say("A treasure chest! I've dived that pond for years and never cracked one!");
+      })
+      .catch((e) => this.hud.toast(e instanceof Error ? e.message : "Your haul slipped away.", 4000));
   }
 
   /** Walks within reach of the water if needed, then casts. */
@@ -5954,7 +6259,9 @@ export class Game {
     if (this.worldFx) {
       // (In a home, shadows from its lights that are on.)
       this.worldFx.roomLights = this.zoneId === "home" ? () => this.props.lightsOn() : null;
-      this.worldFx.shade = shaded;
+      this.worldFx.shade = shaded && settings.shadows;
+      this.worldFx.hazeOn = shaded;
+      this.worldFx.quality = settings.shadowQuality;
       this.worldFx.reflect = settings.reflections;
     }
     if (!fx && this.worldFx) {
@@ -5975,8 +6282,9 @@ export class Game {
       const out = this.daynight.outdoors;
       this.shineFx.update({ top: out ? rgb(sky.horizon) : [0.9, 0.86, 0.78], low: out ? rgb(sky.mid) : [0.6, 0.55, 0.5] }, out ? 1 - this.daynight.dark * 0.7 : 0.55, (this.self?.pos.x ?? 0) * TILE, wallNow / 1000);
     }
-    // Realistic water (the shaders).
-    this.scene.waterOn(shaded, this.daynight.hour(), this.daynight.outdoors ? this.daynight.dark : 0, wallNow);
+    // Realistic water: its own setting.
+    this.scene.waterOn(settings.water, this.daynight.hour(), this.daynight.outdoors ? this.daynight.dark : 0, wallNow);
+    this.pond?.setRealWater(settings.water);
     this.weather.enabled = settings.weather;
     this.labels.style.visibility = settings.names ? "" : "hidden";
     this.daynight.update();
@@ -6006,6 +6314,8 @@ export class Game {
       this.caretakerChat(wallNow);
     }
     this.clerk?.update(Date.now(), wallNow);
+    this.scooby?.update(Date.now(), wallNow);
+    this.stepDive(wallNow);
     this.skateShop?.update(Date.now(), wallNow);
     this.trainer?.update(Date.now(), wallNow);
     // A lesson waiting: into the park, and on your board.
@@ -6067,6 +6377,12 @@ export class Game {
     this.lab?.update(wallNow, serverNow);
     this.fountain?.update(wallNow);
     this.pond?.update(performance.now());
+    // (Divers not heard from in a while: back in sight.)
+    for (const [id, at] of this.underwater) {
+      if (performance.now() - at < 4000) continue;
+      this.avatars.get(id)?.setFade(1);
+      this.underwater.delete(id);
+    }
     this.laneBalls.update(wallNow);
     this.poolLive?.update(performance.now());
     if (wallNow > this.playingCheckAt) {
@@ -6116,6 +6432,13 @@ export class Game {
     this.yardStands?.destroy();
     this.ui.decorate.hide();
     this.clerk?.destroy();
+    this.scooby?.destroy();
+    this.scooby = null;
+    this.scubaShop?.hide();
+    this.scubaShop?.el.remove();
+    this.scubaShop = null;
+    if (this.ui.scuba.open) this.ui.scuba.stop();
+    this.diving = null;
     this.libraryRoom?.destroy();
     this.ui.shelf.hide();
     this.ui.bookCard.hide();
@@ -6138,6 +6461,9 @@ export class Game {
     this.fisherman?.destroy();
     this.francy?.destroy();
     this.pond?.destroy();
+    this.docks?.destroy();
+    this.docks = null;
+    this.scene.standHeight = () => 0;
     this.leaderSigns?.destroy();
     this.leaderSigns = null;
     this.pond = null;

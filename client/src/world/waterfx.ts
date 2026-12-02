@@ -8,7 +8,7 @@
 // with, so it's always just where the water's drawn), and a little map of the
 // water: where it is, and how far from the shore.
 
-import { BufferImageSource, type Geometry, GlProgram, Mesh, type MeshPlane, PlaneGeometry, Shader, type Texture, UniformGroup } from "pixi.js";
+import { BufferImageSource, type Geometry, GlProgram, Mesh, type MeshPlane, PlaneGeometry, Shader, Texture, UniformGroup } from "pixi.js";
 import { TILE } from "./art";
 import type { ZoneMap } from "./map";
 
@@ -33,6 +33,8 @@ in vec2 vUV;
 out vec4 finalColor;
 uniform sampler2D uMask;
 uniform sampler2D uGround;
+uniform sampler2D uPoolMask;
+uniform vec4 uPool;   // a pond rounded off by hand (Franci's): its corner and size (world px); its shape's in uPoolMask
 uniform vec4 uChunk;  // its corner, its size (world px)
 uniform vec4 uMap;    // the map's size (world px), time (s), the wind
 uniform vec4 uSky;    // the sky's colour in it, how much sun there is
@@ -60,11 +62,24 @@ void main(void) {
   // (On the art's own pixel grid: it's pixel art, so is its water.)
   vec2 wp = floor(uChunk.xy + vUV * uChunk.zw) + 0.5;
   vec4 m = texture(uMask, wp / uMap.xy);
-  if (m.r < 0.05) discard;
-  // Just where water's drawn (its rounded shores and all), as the ground has it.
-  vec3 g = texture(uGround, (wp - uChunk.xy) / uChunk.zw).rgb;
-  float water = (g.b - g.r > 0.2 && g.g - g.r > 0.15) ? 1.0 : 0.0;
-  if (water < 0.5) discard;
+  // A pond rounded off by hand: just its own shape (its water filled into the corners), whatever's drawn under.
+  vec2 pp = (wp - uPool.xy) / uPool.zw;
+  if (uPool.z > 0.0 && pp.x >= 0.0 && pp.y >= 0.0 && pp.x < 1.0 && pp.y < 1.0) {
+    if (texture(uPoolMask, pp).r < 0.5) discard;
+  } else {
+    // (Near the water at all: within a tile of it. The art's rounded shores spill a little past the
+    // water's own tiles, into their corners: there's water drawn there too, so it's lit as the rest.)
+    float near = m.r;
+    for (int i = 0; i < 8; i++) {
+      float a = float(i) * 0.7853982;
+      near = max(near, texture(uMask, (wp + vec2(cos(a), sin(a)) * ${TILE}.0 * 0.9) / uMap.xy).r);
+    }
+    if (near < 0.05) discard;
+    // Just where water's drawn (its rounded shores and all), as the ground has it.
+    vec3 g = texture(uGround, (wp - uChunk.xy) / uChunk.zw).rgb;
+    float water = (g.b - g.r > 0.2 && g.g - g.r > 0.15) ? 1.0 : 0.0;
+    if (water < 0.5) discard;
+  }
   float depth = m.g;
   float t = uMap.z;
   vec2 slope;
@@ -152,6 +167,15 @@ function waterMap(map: ZoneMap): Uint8Array | null {
   return out;
 }
 
+/** A pond rounded off by hand: its corner and size (world px), and which of its pixels are water. */
+export interface Pool {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  inside: Uint8Array;
+}
+
 interface Stretch {
   /** Over the flat ground, and over the 3D view's (sharing its mesh's shape). */
   flat: Mesh<Geometry, Shader>;
@@ -164,19 +188,26 @@ export class WaterFx {
   private shared: UniformGroup;
   private program = GlProgram.from({ vertex: VERT, fragment: FRAG, name: "water" });
   private stretches = new Map<object, Stretch>();
+  /** A pond's own shape, rounded off by hand (or nothing). */
+  private poolSource: BufferImageSource;
 
-  /** The water on \`map\` (null: there's none). */
-  static on(map: ZoneMap): WaterFx | null {
+  /** The water on \`map\` (null: there's none), and a pond on it rounded off by hand, if there's one. */
+  static on(map: ZoneMap, pool: Pool | null = null): WaterFx | null {
     const m = waterMap(map);
-    return m ? new WaterFx(map, m) : null;
+    return m ? new WaterFx(map, m, pool) : null;
   }
 
   private constructor(
     private map: ZoneMap,
     mask: Uint8Array,
+    pool: Pool | null,
   ) {
     this.source = new BufferImageSource({ resource: mask, width: map.width, height: map.height, format: "rgba8unorm", alphaMode: "no-premultiply-alpha", scaleMode: "linear", addressMode: "clamp-to-edge", autoGenerateMipmaps: false });
+    const pm = pool ? new Uint8Array(pool.w * pool.h * 4) : new Uint8Array(4);
+    if (pool) for (let i = 0; i < pool.w * pool.h; i++) pm[i * 4] = pool.inside[i] ? 255 : 0;
+    this.poolSource = new BufferImageSource({ resource: pm, width: pool?.w ?? 1, height: pool?.h ?? 1, format: "rgba8unorm", alphaMode: "no-premultiply-alpha", scaleMode: "nearest", addressMode: "clamp-to-edge", autoGenerateMipmaps: false });
     this.shared = new UniformGroup({
+      uPool: { value: new Float32Array(pool ? [pool.x, pool.y, pool.w, pool.h] : [0, 0, 0, 0]), type: "vec4<f32>" },
       uMap: { value: new Float32Array([map.width * TILE, map.height * TILE, 0, 0.3]), type: "vec4<f32>" },
       uSky: { value: new Float32Array([0.6, 0.78, 0.9, 1]), type: "vec4<f32>" },
       uSkyHi: { value: new Float32Array([0.4, 0.6, 0.9, 0]), type: "vec4<f32>" },
@@ -193,7 +224,7 @@ export class WaterFx {
 
   private shader(x0: number, y0: number, w: number, h: number, ground: Texture): Shader {
     const chunk = new UniformGroup({ uChunk: { value: new Float32Array([x0, y0, w, h]), type: "vec4<f32>" } });
-    return new Shader({ glProgram: this.program, resources: { water: this.shared, chunk, uMask: this.source, uGround: ground.source } });
+    return new Shader({ glProgram: this.program, resources: { water: this.shared, chunk, uMask: this.source, uGround: ground.source, uPoolMask: this.poolSource } });
   }
 
   /**
@@ -228,8 +259,14 @@ export class WaterFx {
   detach(key: object) {
     const s = this.stretches.get(key);
     if (!s) return;
-    s.flat.destroy();
-    s.tilt?.destroy();
+    // (Letting go of the ground's picture first: it's about to be freed, and mustn't be bound when it is.)
+    for (const m of [s.flat, s.tilt]) {
+      if (!m) continue;
+      const sh = m.shader;
+      if (sh) sh.resources.uGround = Texture.EMPTY.source;
+      m.destroy();
+      sh?.destroy();
+    }
     this.stretches.delete(key);
   }
 
@@ -251,5 +288,6 @@ export class WaterFx {
   destroy() {
     for (const k of [...this.stretches.keys()]) this.detach(k);
     this.source.destroy();
+    this.poolSource.destroy();
   }
 }

@@ -205,6 +205,8 @@ export class PondFx {
   /** The stones round it: their middles, and which way is out. */
   private stones: { x: number; y: number; n: XY }[] = [];
   readonly active: boolean;
+  /** Realistic water's on: it draws the water, so the rim's left to the stones and grass. */
+  private realWater = false;
 
   constructor(
     scene: Scene,
@@ -379,6 +381,32 @@ export class PondFx {
     return this.rim;
   }
 
+  /** Its rounded shape (for realistic water to go by): where, how big, which pixels are water (not the dock). */
+  pool(): { x: number; y: number; w: number; h: number; inside: Uint8Array } | null {
+    if (!this.active) return null;
+    const inside = new Uint8Array(this.inside.length);
+    for (let y = 0; y < this.sh; y++)
+      for (let x = 0; x < this.sw; x++) {
+        const i = y * this.sw + x;
+        if (!this.inside[i]) continue;
+        const k = groundAt(this.map, Math.floor((x + this.ox) / TILE), Math.floor((y + this.oy) / TILE));
+        if (k !== "bridge") inside[i] = 1;
+      }
+    return { x: this.ox, y: this.oy, w: this.sw, h: this.sh, inside };
+  }
+
+  /** Realistic water on or off: the rim baked again, with its painted water or without. */
+  setRealWater(on: boolean) {
+    if (!this.active || !this.rim || on === this.realWater) return;
+    this.realWater = on;
+    const fresh = this.bakeRim();
+    const old = this.rim.texture;
+    this.rim.texture = fresh.texture;
+    fresh.destroy();
+    // (Let go once it's out of the frame being drawn.)
+    window.setTimeout(() => old.destroy(true), 1000);
+  }
+
   wetAt(x: number, y: number, clear = 5): boolean | null {
     if (!this.active) return null;
     const ix = Math.round(x - this.ox);
@@ -412,13 +440,13 @@ export class PondFx {
         const isIn = inside[y * sw + x] === 1;
         const wasWater = this.isWater(tx, ty);
         let col: number[] | null = null;
-        if (isIn && !wasWater) col = water;
+        if (isIn && !wasWater) col = this.realWater ? null : water;
         else if (isIn && wasWater) {
           // The old edge's foam, now out in open water: wash it away.
           const lx = wx - tx * TILE;
           const ly = wy - ty * TILE;
           const dry = (dx: number, dy: number) => !this.isWater(tx + dx, ty + dy) && !this.isDock(tx + dx, ty + dy);
-          if ((lx < 4 && dry(-1, 0)) || (lx > TILE - 5 && dry(1, 0)) || (ly < 4 && dry(0, -1)) || (ly > TILE - 5 && dry(0, 1)) || (lx + ly < 12 && dry(-1, -1)) || (TILE - lx + ly < 12 && dry(1, -1)) || (lx + TILE - ly < 12 && dry(-1, 1)) || (2 * TILE - lx - ly < 12 && dry(1, 1))) col = water;
+          if ((lx < 4 && dry(-1, 0)) || (lx > TILE - 5 && dry(1, 0)) || (ly < 4 && dry(0, -1)) || (ly > TILE - 5 && dry(0, 1)) || (lx + ly < 12 && dry(-1, -1)) || (TILE - lx + ly < 12 && dry(1, -1)) || (lx + TILE - ly < 12 && dry(-1, 1)) || (2 * TILE - lx - ly < 12 && dry(1, 1))) col = this.realWater ? null : water;
         }
         else if (!isIn && wasWater) {
           // The grass of whichever bank this corner belongs to.

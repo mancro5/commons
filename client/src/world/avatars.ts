@@ -13,6 +13,8 @@ import { moodIcon } from "../activities/together";
 import { Follower, type PetSprite } from "./pets";
 import { BOAT_CAPTAIN, BOAT_PASSENGER, RIDE_POSE, VESPA, VESPA_AHEAD, isBoat, vehicleTexture } from "./vehicles";
 import { heldCanTexture } from "./goods";
+import * as steps from "../ambient/footsteps";
+import { groundAt } from "./map";
 
 export const EMOTES: Record<number, { icon: string; label: string }> = {
   1: { icon: "👋", label: "Wave" },
@@ -194,6 +196,8 @@ export class Avatar {
   private playing: { x: number; y: number; kind: PlayKind } | null = null;
   /** At the pool table: where they stand round it (tiles), which way they face, how far they lean in, their pose, and their depth (see `setPoolStance`). */
   private poolStance: PoolStance | null = null;
+  /** How high the ground they're standing on is (px: up on a dock), eased so a step up isn't a jump. */
+  private standing = 0;
   /**
    * Fighting in the arena: where they stand (tiles; the fight moves them, not
    * walking), which way they face, their pose (null: standing or walking),
@@ -261,6 +265,9 @@ export class Avatar {
   /** Skateboard: when this ride began, the wheels' turn, and where they were last frame. */
   private rolling = false;
   private rollStart = 0;
+  /** Footsteps: the last foot-down it made, and which foot comes next. */
+  private stepAt = -1;
+  private foot = 0;
   private wheelSpin = 0;
   /** Whether this avatar is rolling along on a board right now. */
   get riding() {
@@ -773,6 +780,24 @@ export class Avatar {
                     ? 12
                     : 11
                 : 0;
+    // A step every other time the walking frame flips (or a sprint stride lands): a step, of the ground they're on,
+    // panned to where they are and quieter the further off. (Every flip would be a patter, far too busy.)
+    if (stepping && walking && !this.arena && !this.ghost) {
+      const ms = (sprinting ? SPRINT_STRIDE_MS : ride ? 220 : 160) * 2;
+      const n = Math.floor(wallNow / ms);
+      if (n !== this.stepAt) {
+        const first = this.stepAt < 0;
+        this.stepAt = n;
+        if (!first) {
+          this.foot ^= 1;
+          const f = this.scene.focusTile;
+          const dx = this.pos.x - f.x;
+          const dy = this.pos.y - f.y;
+          const d = Math.hypot(dx, dy);
+          if (d < 14) steps.step(steps.kindOf(groundAt(this.scene.map, Math.floor(this.pos.x), Math.floor(this.pos.y))), this.foot, sprinting, Math.max(-1, Math.min(1, dx / 8)), this.isSelf ? 1 : Math.max(0, 1 - d / 14) * 0.7);
+        }
+      }
+    } else this.stepAt = -1;
     // (In a game's own look, a team's kit: nothing from the mall drawn over it, or the mask.)
     const kit = this.arena?.look !== undefined;
     this.sprite.texture = avatarTexture(kit ? this.arena!.look! : this.info.look, frame, kit ? 0 : this.info.style, !!this.arena?.mask);
@@ -796,7 +821,12 @@ export class Avatar {
     const wave = afloat ? Math.round(Math.sin(wallNow / 450)) : 0;
     const feetX = x * TILE + TILE / 2 + leanX + (sitting ? this.seatShift.x : 0);
     // Seated avatars sit on the bench's slats, drawn just in front of it.
-    const feetY = y * TILE + TILE - (sitting ? 6 - this.seatDy : 4) + leanY + (sitting ? this.seatShift.y : 0);
+    const groundY = y * TILE + TILE - (sitting ? 6 - this.seatDy : 4) + leanY + (sitting ? this.seatShift.y : 0);
+    // Up on a dock or a bridge: their feet on its deck (sorted where they stand on the ground, drawn up on it).
+    const up = afloat || fighting ? 0 : this.scene.standHeight((x + 0.5) * TILE, (y + 0.75) * TILE);
+    this.standing += (up - this.standing) * 0.3;
+    if (Math.abs(up - this.standing) < 0.05) this.standing = up;
+    const feetY = groundY - this.standing;
     // Woozy: a slow sway, a stagger from side to side while walking, a tilt.
     const woozy = wallNow < this.woozyUntil && !sitting;
     const sway = woozy ? Math.sin(wallNow / 420) * 2.5 + (walking ? Math.sin(wallNow / 140) * 3 : 0) : 0;
@@ -814,9 +844,9 @@ export class Avatar {
     this.sprite.visible = !fighting?.hide && !this.ghost;
     if (this.ghost) this.stack.hidden = true;
     const height = fighting?.height ?? 34;
-    this.sprite.zIndex = sitting ? y * TILE + TILE : cue ? cue.z : feetY + 0.5;
+    this.sprite.zIndex = sitting ? y * TILE + TILE : cue ? cue.z : groundY + 0.5;
     // (Drawn over the table or behind it, but standing where they stand.)
-    if (cue) this.scene.standOn(this.sprite, feetY + 0.5);
+    if (cue) this.scene.standOn(this.sprite, groundY + 0.5);
     else if (this.poolStance) this.scene.unstand(this.sprite);
     this.drawBoard(skating, feetX, feetY, push);
     this.drawRod(feetX, feetY + bob, walking, wallNow);
@@ -834,7 +864,7 @@ export class Avatar {
 
     // DOM label above the head.
     // Afloat, names spread along the boat (the front seat's a little higher, clear of the captain's).
-    const s = this.scene.headToScreen(x + 0.5 + (seat >= 0 ? (SEAT_X[seat] ?? 0) / TILE : 0), y + 1 - 4 / TILE, (height + (fighting?.lift ?? 0)) / TILE + (seat === 0 ? 12 / TILE : 0));
+    const s = this.scene.headToScreen(x + 0.5 + (seat >= 0 ? (SEAT_X[seat] ?? 0) / TILE : 0), y + 1 - 4 / TILE, (height + (fighting?.lift ?? 0) + this.standing) / TILE + (seat === 0 ? 12 / TILE : 0));
     // (Only touching the page when it moves: unchanged writes still cost a restyle.)
     const lx = Math.round(s.x);
     const ly = Math.round(s.y);
@@ -1167,6 +1197,7 @@ export class Avatar {
     if (!code) return;
     if (!this.follower) {
       this.follower = new Follower(code, at);
+      this.follower.pet.ground = this.scene;
       this.scene.sorted.addChild(this.follower.pet.view);
     }
     // On wheels (not in a boat), it hops on its own little skateboard and keeps up.

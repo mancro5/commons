@@ -22,6 +22,48 @@ interface FishSpec {
 const OUT = "#141018";
 
 const SPECS: Record<string, FishSpec> = {
+  /** The Lantern Angler: a black, gaping thing from the deep, needle teeth, its little lamp out in front on a stalk. */
+  lantern_angler: {
+    H: "#2a2230",
+    B: "#1e1a26",
+    L: "#3a3048",
+    F: "#141018",
+    A: "#c8ff6a",
+    C: "#6a5a7a",
+    rows: [
+      "AA..............",
+      "AAC.............",
+      "..C.............",
+      "...CCOOOO.......",
+      "..OOHHBBBBOO..OO",
+      ".OWEWHBBBBBBOOTO",
+      "OW.W.HBBBBBBBTTO",
+      "O....OBBBBBBBTTO",
+      "OW.W.HBBBBBBBOTO",
+      ".OWWWLLLLLLLO.OO",
+      "..OOOOFFFFOO....",
+    ],
+  },
+  /** The Wels catfish: a long, dark, flat-headed thing with whiskers and small pale eyes. */
+  wels_catfish: {
+    H: "#3a4232",
+    B: "#2b3326",
+    L: "#7a7a5e",
+    F: "#1d221a",
+    A: "#c8e090",
+    C: "#5b5f48",
+    rows: [
+      "................",
+      "C...............",
+      ".COOOOOOOO......",
+      "OHHHBBBBBBOOOO..",
+      "OAHHBBBBBBBBBBOO",
+      "OHHHBBBBBBBBBTTO",
+      ".OLLLLLLLLLLOOTO",
+      "C.OFFFFFFFFFFOO.",
+      ".C..............",
+    ],
+  },
   // ---- common: plain little fish ----
   /** Small and slim. */
   minnow: {
@@ -334,4 +376,69 @@ export function drawFish(ctx: CanvasRenderingContext2D, key: string) {
       ctx.fillRect((left + x) * 2, (top + y) * 2, 2, 2);
     }
   });
+}
+
+/**
+ * The Lantern Angler as it's seen swimming (the dive): bigger than the rest,
+ * at the same pixel size as them (each of its pixels one of theirs), so it's
+ * a bigger fish, not a blown-up one. Faces left like them. A black, gaping
+ * thing: needle teeth in a dark red mouth, a pale eye, a speckled flank, and
+ * its lure out on a curling stalk from the brow.
+ */
+const ANGLER_ROWS = [
+  "...aAa........................",
+  "..aAAAa.......................",
+  "...aAa........................",
+  "....c.........................",
+  ".....c........................",
+  "......cc......................",
+  "........cOOOOOOOO.............",
+  "......OOOHHHHHBBBBOOO......OOO",
+  "....OOHHHHHHHHBBBBBBBOO...OTTO",
+  "...OHHHHWEHHHHBBSBBBBBBO.OTTTO",
+  "..OHHHHHEEHHHHBBBBBBSBBBOTTTTO",
+  ".OWMWMWMWOHHHBBSBBBBBBBBTTTTTO",
+  "OMMMMMMMMMOHHBBBBBBSBBBBBTTTTO",
+  "OMMMMMMMMMOHHBBBSBBBBBBBOTTTO.",
+  ".OWMWMWMWOHLLLLLLLLLLLLO.OTTO.",
+  "..OOOOOOOOLLLLLLLLLLLLO...OO..",
+  "......OFFFOOLLLLLLLLOOO.......",
+  ".......OFFFFOOOOOOOFFO........",
+  "........OOOO......OOO.........",
+];
+const ANGLER_COLOURS: Record<string, string> = {
+  O: OUT,
+  H: "#2e2638",
+  B: "#241f2e",
+  L: "#4a3f5c",
+  F: "#18141e",
+  T: "#2a2436",
+  W: "#f2f0e2",
+  E: "#e8f8c0",
+  M: "#4a0d18",
+  S: "#5e5478",
+  A: "#f4ffb0",
+  a: "#b8e86a",
+  c: "#5a4f6c",
+};
+let anglerArt: HTMLCanvasElement | null = null;
+
+/** A big fish's picture at its own pixel size (just the Lantern Angler for now); null for the rest. */
+export function bigFishCanvas(key: string): HTMLCanvasElement | null {
+  if (key !== "lantern_angler") return null;
+  if (anglerArt) return anglerArt;
+  const c = document.createElement("canvas");
+  c.width = 30;
+  c.height = ANGLER_ROWS.length;
+  const ctx = c.getContext("2d")!;
+  ANGLER_ROWS.forEach((row, y) => {
+    for (let x = 0; x < row.length; x++) {
+      const col = ANGLER_COLOURS[row[x]];
+      if (!col) continue;
+      ctx.fillStyle = col;
+      ctx.fillRect(x, y, 1, 1);
+    }
+  });
+  anglerArt = c;
+  return c;
 }

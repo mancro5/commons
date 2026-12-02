@@ -11669,3 +11669,800 @@ body.ui-hidden > .show-ui:focus-visible {
 .pill.btn.cine-btn.on {
   background: #ffe9a8;
 }
+
+/* Scuba diving (Scooby's gear): the whole screen, under the water. */
+.scuba {
+  font-variant-ligatures: none;
+  position: fixed;
+  inset: 0;
+  z-index: 12;
+  background: #020606;
+  overflow: hidden;
+  user-select: none;
+}
+.scuba[hidden] {
+  display: none;
+}
+.scuba-view {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  touch-action: none;
+  cursor: none;
+}
+.scuba-veil {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: #0a2a30;
+  opacity: 0;
+  transition: opacity 0.9s ease;
+}
+.scuba-veil.black {
+  background: #000;
+  transition: opacity 2.6s ease-in;
+}
+.scuba-hud {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: #dff6ff;
+  font-weight: bold;
+  text-shadow: 0 1px 0 #000, 0 0 6px rgba(0, 0, 0, 0.8);
+  pointer-events: none;
+}
+.scuba-air {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.scuba-air-label {
+  font-size: 0.8em;
+  letter-spacing: 0.1em;
+}
+.scuba-air-bar {
+  width: 180px;
+  height: 10px;
+  border: 2px solid #9fe6ff;
+  border-radius: 3px;
+  background: rgba(0, 20, 30, 0.6);
+  overflow: hidden;
+}
+.scuba-air-fill {
+  height: 100%;
+  background: linear-gradient(#bff6ff, #4fc8e8);
+  transition: width 0.2s linear;
+}
+.scuba-air-fill.low {
+  background: linear-gradient(#ffb0a0, #e84a3a);
+  animation: scuba-low 0.6s infinite alternate;
+}
+@keyframes scuba-low {
+  to {
+    opacity: 0.45;
+  }
+}
+.scuba-air-text {
+  font-size: 0.85em;
+  min-width: 3em;
+}
+.scuba-depth,
+.scuba-haul {
+  font-size: 0.9em;
+}
+.scuba-reload {
+  width: 120px;
+  height: 4px;
+  background: rgba(0, 20, 30, 0.6);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.scuba-reload-fill {
+  height: 100%;
+  background: #e8ecf2;
+}
+.scuba-msg {
+  position: absolute;
+  left: 50%;
+  top: 18%;
+  transform: translateX(-50%);
+  max-width: 80vw;
+  padding: 6px 14px;
+  border-radius: 8px;
+  background: rgba(0, 12, 16, 0.6);
+  color: #e8fbff;
+  font-weight: bold;
+  text-align: center;
+  opacity: 0;
+  transition: opacity 0.4s;
+  pointer-events: none;
+}
+.scuba-msg.show {
+  opacity: 1;
+}
+.scuba-surface {
+  position: absolute;
+  left: 50%;
+  bottom: 14%;
+  transform: translateX(-50%);
+}
+.scuba-card {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+.scuba-card[hidden] {
+  display: none;
+}
+
+/* The treasure chest's lock: a round brass dial, the pick going round, bobby pins left. */
+.scuba-lock {
+  position: absolute;
+  right: 4%;
+  top: 50%;
+  transform: translateY(-50%);
+  width: min(240px, 42vw);
+  padding: 12px 12px 10px;
+  border-radius: 16px;
+  background: rgba(8, 14, 16, 0.78);
+  border: 2px solid rgba(255, 210, 110, 0.55);
+  box-shadow: 0 0 30px rgba(255, 190, 80, 0.25), 0 8px 24px rgba(0, 0, 0, 0.5);
+  color: #fff3d0;
+  text-align: center;
+  pointer-events: none;
+  animation: scuba-lock-in 0.22s ease-out;
+}
+.scuba-lock[hidden] {
+  display: none;
+}
+@keyframes scuba-lock-in {
+  from {
+    opacity: 0;
+    transform: translateY(-50%) scale(0.85);
+  }
+}
+.scuba-lock-title {
+  font-weight: bold;
+  font-size: 15px;
+  letter-spacing: 0.04em;
+}
+.scuba-lock-dial {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  margin: 6px 0;
+  image-rendering: pixelated;
+}
+/* (Pixel-edged, as the dial is: square corners, stepped borders, no soft glow.) */
+.scuba-lock {
+  border-radius: 0 !important;
+  border: 0 !important;
+  background: #1a120a !important;
+  box-shadow:
+    0 0 0 3px #3a2810,
+    0 0 0 6px #c8963c,
+    0 0 0 9px #3a2810,
+    6px 6px 0 9px rgba(0, 0, 0, 0.5) !important;
+}
+.scuba-lock-title,
+.scuba-lock-msg,
+.scuba-lock-hint {
+  text-shadow: 2px 2px 0 #000;
+}
+.scuba-lock-pins {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+.scuba-lock-pins img {
+  width: 14px;
+  height: 32px;
+  image-rendering: pixelated;
+}
+.scuba-lock-pins {
+  font-size: 20px;
+  letter-spacing: 4px;
+}
+.scuba-lock-pins .gone {
+  opacity: 0.18;
+  filter: grayscale(1);
+}
+.scuba-lock-msg {
+  min-height: 1.2em;
+  font-weight: bold;
+  color: #ffd27a;
+}
+.scuba-lock-hint {
+  font-size: 11px;
+  opacity: 0.7;
+}
+
+/* Scooby's shop. */
+.panel .scuba-row {
+  align-items: center;
+  gap: 8px;
+}
+.panel .scuba-icon {
+  width: 32px;
+  height: 32px;
+  image-rendering: pixelated;
+}
+.panel .scuba-icon.dim {
+  opacity: 0.35;
+  filter: grayscale(1);
+}
+.panel .scuba-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 1px;
+  font-size: 0.9em;
+}
+.panel .scuba-next {
+  opacity: 0.75;
+  font-size: 0.9em;
+}
+.panel .scuba-max {
+  font-size: 0.85em;
+  opacity: 0.8;
+}
+.scuba.covering {
+  background: transparent;
+}
+.scuba.covering .scuba-view,
+.scuba.covering .scuba-hud {
+  visibility: hidden;
+}
+
+/* The dive's air: big, at the top in the middle; the last ten seconds, red and shaking, counted down big. */
+.scuba-o2 {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: none;
+  color: #dff6ff;
+  font-weight: bold;
+  text-shadow: 0 1px 0 #000, 0 0 6px rgba(0, 0, 0, 0.8);
+}
+.scuba-o2 .scuba-air-label {
+  font-size: 1.25em;
+  letter-spacing: 0.15em;
+}
+.scuba-o2 .scuba-air-bar {
+  position: relative;
+  width: min(560px, 62vw);
+  height: 26px;
+  border: 3px solid #9fe6ff;
+  border-radius: 8px;
+  background: rgba(0, 20, 30, 0.7);
+  box-shadow: 0 0 12px rgba(80, 200, 255, 0.35);
+}
+.scuba-o2 .scuba-air-text {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 1.05em;
+}
+.scuba.critical .scuba-o2 {
+  animation: scuba-shake 0.22s infinite;
+}
+.scuba.critical .scuba-o2 .scuba-air-bar {
+  border-color: #ff5a4a;
+  box-shadow: 0 0 calc(10px + 34px * var(--crit, 0)) rgba(255, 40, 30, 0.85);
+}
+@keyframes scuba-shake {
+  0% { transform: translateX(-50%) translate(0, 0); }
+  25% { transform: translateX(-50%) translate(calc(3px * var(--crit, 0) + 1px), 1px); }
+  50% { transform: translateX(-50%) translate(-2px, -1px); }
+  75% { transform: translateX(-50%) translate(calc(-3px * var(--crit, 0) - 1px), 0); }
+  100% { transform: translateX(-50%) translate(0, 0); }
+}
+.scuba-count {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  transform: translate(-50%, -50%);
+  font-size: clamp(80px, 24vh, 240px);
+  font-weight: 900;
+  color: #ffe2dc;
+  text-shadow: 0 0 24px #ff1a1a, 0 6px 0 #4a0000;
+  pointer-events: none;
+  opacity: 0;
+}
+.scuba-count.tick {
+  animation: scuba-tick 1s ease-out forwards;
+}
+@keyframes scuba-tick {
+  0% { opacity: 0.95; transform: translate(-50%, -50%) scale(1.6); }
+  100% { opacity: 0.2; transform: translate(-50%, -50%) scale(1); }
+}
+.scuba.critical .scuba-view {
+  filter: saturate(calc(1 - var(--crit, 0) * 0.8)) contrast(calc(1 + var(--crit, 0) * 0.3));
+}
+.scuba.critical .scuba-msg {
+  color: #ffd6cf;
+  background: rgba(90, 0, 0, 0.75);
+  font-size: 1.3em;
+}
+
+/* ---- The top bar, in groups (you · people · view · settings), each button
+   with its name under it, so what's where is plain at a glance. ---- */
+.top-right .hud-group {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 12px;
+  background: rgba(255, 248, 230, 0.32);
+  box-shadow: inset 0 0 0 1px rgba(90, 70, 40, 0.12);
+}
+.top-right .pill.btn:has(.btn-label) {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 46px;
+  padding: 4px 6px 3px;
+  position: relative;
+}
+.top-right .btn-label {
+  font-size: 9px;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  color: var(--ink, #3b3a2e);
+  opacity: 0.85;
+  white-space: nowrap;
+}
+.top-right .pill.btn[hidden] {
+  display: none !important;
+}
+/* (Phones: no names, the groups melt into the one wrapping row as before.) */
+body.phone .top-right .hud-group {
+  display: contents;
+}
+body.phone .top-right .btn-label {
+  display: none;
+}
+
+/* The chat bar, folded (⚙️: the default): a chat button until you chat (or press Enter); and slimmer when it's out. */
+body.chat-folded:not(.phone) .emotes .chat-fab {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+}
+body.chat-folded .bottom:not(.chatting) .chat {
+  display: none;
+}
+body.chat-folded .bottom.chatting .emotes .chat-fab {
+  display: none !important;
+}
+body:not(.phone) .chat input {
+  padding: 8px 12px;
+  font-size: 14px;
+}
+body:not(.phone) .bottom {
+  max-width: min(420px, 40vw);
+}
+/* (The folded chat's button says what it is: the mood button has a speech bubble too.) */
+body:not(.phone) .emotes .chat-fab {
+  width: auto !important;
+  padding: 0 10px 0 8px;
+  gap: 5px;
+}
+.emotes .chat-fab .chat-fab-label {
+  font-size: 13px;
+  font-weight: bold;
+}
+body.phone .emotes .chat-fab .chat-fab-label {
+  display: none;
+}
+
+/* The diver's hearts: three, top left over the depth. */
+.scuba-hearts {
+  display: flex;
+  gap: 3px;
+  font-size: 22px;
+  line-height: 1;
+  margin-bottom: 4px;
+  color: #ff4a5a;
+  text-shadow: 0 0 6px rgba(255, 60, 80, 0.6), 0 2px 0 rgba(0, 0, 0, 0.5);
+}
+.scuba-hearts .gone {
+  color: rgba(255, 255, 255, 0.35);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.5);
+}
+.scuba-hearts.low .heart:not(.gone) {
+  animation: scuba-heart-beat 0.7s ease-in-out infinite;
+}
+.scuba-hearts.hit {
+  animation: scuba-heart-hit 0.5s ease-out;
+}
+@keyframes scuba-heart-beat {
+  50% {
+    transform: scale(1.25);
+  }
+}
+@keyframes scuba-heart-hit {
+  0%,
+  40% {
+    transform: translateX(-4px);
+    filter: brightness(2);
+  }
+  20%,
+  60% {
+    transform: translateX(4px);
+  }
+}
+
+/* The treasure's banner: big gold letters swelling in, holding, fading. */
+.scuba-banner {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  transform: translate(-50%, -50%) scale(0.6);
+  font-size: clamp(28px, 6vw, 64px);
+  font-weight: bold;
+  letter-spacing: 0.08em;
+  color: #ffe08a;
+  text-shadow: 0 0 18px rgba(255, 200, 80, 0.9), 0 0 42px rgba(255, 170, 40, 0.6), 0 4px 0 #7a4a10;
+  opacity: 0;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.scuba-banner.show {
+  animation: scuba-banner 3.2s ease-out forwards;
+}
+@keyframes scuba-banner {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.4);
+  }
+  15% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.15);
+  }
+  25% {
+    transform: translate(-50%, -50%) scale(1);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -60%) scale(1.05);
+  }
+}
+
+/* What you came up with, shown one at a time, commonest first. */
+.haul-reveal {
+  position: fixed;
+  left: 50%;
+  top: 22%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  z-index: 60;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.haul-reveal .haul-title {
+  font-weight: bold;
+  font-size: 18px;
+  color: #fff;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.5);
+}
+.haul-reveal .haul-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  max-width: min(640px, 92vw);
+}
+.haul-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 78px;
+  padding: 8px 8px 6px;
+  border-radius: 12px;
+  background: rgba(20, 24, 30, 0.88);
+  border: 2px solid var(--rc, #fff);
+  box-shadow: 0 0 calc(4px + var(--glow, 0) * 6px) var(--rc, #fff);
+  color: #fff;
+  font-size: 11px;
+  text-align: center;
+  animation: haul-in 0.45s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+.haul-card img {
+  width: 32px;
+  height: 32px;
+  image-rendering: pixelated;
+}
+.haul-card .haul-n {
+  color: var(--rc, #fff);
+  font-weight: bold;
+}
+.haul-card.epic {
+  animation: haul-in 0.55s cubic-bezier(0.2, 1.8, 0.4, 1) both, haul-glow 1.2s ease-in-out 0.55s infinite;
+}
+@keyframes haul-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.5);
+  }
+}
+@keyframes haul-glow {
+  50% {
+    box-shadow: 0 0 calc(10px + var(--glow, 0) * 8px) var(--rc, #fff);
+  }
+}
+.haul-reveal.out {
+  opacity: 0;
+  transition: opacity 0.6s;
+}
+
+/* The catfish coming for you: the picture tightens in, harder and hotter. */
+.scuba .scuba-view {
+  transition: transform 0.25s ease-out, filter 0.25s;
+}
+.scuba.attack .scuba-view {
+  transform: scale(1.045);
+  filter: contrast(1.18) saturate(1.25);
+}
+
+/* A jump scare: the picture lurches in at you. */
+.scuba.jolt .scuba-view {
+  animation: scuba-jolt 0.45s ease-out;
+}
+@keyframes scuba-jolt {
+  0% {
+    transform: scale(1.14) translate(-1%, 1%);
+    filter: contrast(1.6) brightness(1.4);
+  }
+  30% {
+    transform: scale(1.08) translate(1%, -0.5%);
+  }
+  100% {
+    transform: scale(1.045);
+  }
+}
+
+/* The diver's tools: along the bottom, each its key and a cooldown sweeping off it. */
+.scuba-tools {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+  z-index: 3;
+}
+.scuba-tool {
+  --cd: 0;
+  position: relative;
+  display: grid;
+  grid-template-columns: auto auto;
+  grid-template-rows: auto auto;
+  column-gap: 6px;
+  align-items: center;
+  padding: 5px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(160, 230, 255, 0.35);
+  background: rgba(4, 18, 24, 0.72);
+  color: #e8fbff;
+  font: inherit;
+  cursor: pointer;
+  overflow: hidden;
+}
+.scuba-tool-icon {
+  grid-row: span 2;
+  font-size: 18px;
+}
+.scuba-tool-name {
+  font-size: 12px;
+  font-weight: bold;
+}
+.scuba-tool-key {
+  font-size: 10px;
+  opacity: 0.6;
+}
+.scuba-tool-cd {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.6);
+  transform-origin: left;
+  transform: scaleX(var(--cd));
+  pointer-events: none;
+}
+
+/* In its jaws: break free. */
+.scuba-grab {
+  position: absolute;
+  left: 50%;
+  top: 40%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  color: #fff;
+  pointer-events: none;
+  animation: scuba-grab-shake 0.12s infinite;
+}
+.scuba-grab[hidden] {
+  display: none;
+}
+.scuba-grab-title {
+  font-size: clamp(24px, 5vw, 46px);
+  font-weight: bold;
+  color: #ff5a4a;
+  text-shadow: 0 0 16px rgba(255, 0, 0, 0.8), 0 3px 0 #300;
+}
+.scuba-grab-hint {
+  font-size: 14px;
+  margin: 4px 0 8px;
+}
+.scuba-grab-bar {
+  width: min(320px, 70vw);
+  height: 12px;
+  margin: 0 auto;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.6);
+  border: 1px solid rgba(255, 120, 100, 0.7);
+  overflow: hidden;
+}
+.scuba-grab-fill {
+  width: 0;
+  height: 100%;
+  background: linear-gradient(90deg, #ff8a4a, #ffe08a);
+}
+@keyframes scuba-grab-shake {
+  50% {
+    transform: translate(calc(-50% + 3px), calc(-50% - 2px));
+  }
+}
+
+/* Stealth: how much noise you're making, and your held breath. */
+.scuba-noise,
+.scuba-breath {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+.scuba-breath[hidden] {
+  display: none;
+}
+.scuba-noise-label {
+  width: 58px;
+  font-size: 10px;
+  font-weight: bold;
+  letter-spacing: 0.08em;
+  color: #cfeff5;
+  opacity: 0.8;
+}
+.scuba-noise-bar {
+  width: 92px;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+}
+.scuba-noise-fill {
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, #6fd6c0, #e8e08a);
+  transition: width 0.15s;
+}
+.scuba-noise-fill.loud {
+  background: linear-gradient(90deg, #ffb35a, #ff4a3a);
+}
+.scuba-breath-fill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #9ad8ff, #e8fbff);
+}
+.scuba-tool.off .scuba-tool-icon {
+  filter: grayscale(1) brightness(0.5);
+}
+.scuba-tool.off {
+  border-color: rgba(255, 255, 255, 0.15);
+}
+.scuba-tool.on {
+  border-color: #9ad8ff;
+  box-shadow: 0 0 10px rgba(154, 216, 255, 0.6);
+}
+
+/* Its health, while it's on you. */
+.scuba-boss {
+  position: absolute;
+  left: 50%;
+  top: 62px;
+  transform: translateX(-50%);
+  width: min(420px, 70vw);
+  text-align: center;
+  pointer-events: none;
+  animation: scuba-boss-in 0.3s ease-out;
+}
+.scuba-boss[hidden] {
+  display: none;
+}
+@keyframes scuba-boss-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -8px);
+  }
+}
+.scuba-boss-name {
+  font-weight: bold;
+  font-size: 13px;
+  letter-spacing: 0.12em;
+  color: #f2e6d0;
+  text-shadow: 0 2px 0 #000, 0 0 10px rgba(255, 60, 40, 0.4);
+}
+.scuba-boss.enraged .scuba-boss-name {
+  color: #ff6a5a;
+  animation: scuba-heart-beat 0.6s ease-in-out infinite;
+}
+.scuba-boss.abyssal .scuba-boss-name {
+  color: #bfe8ff;
+  font-size: 16px;
+  text-shadow: 0 2px 0 #000, 0 0 14px rgba(110, 200, 255, 0.7);
+}
+.scuba-boss-bar {
+  height: 8px;
+  margin-top: 3px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.6);
+  border: 1px solid rgba(255, 120, 100, 0.5);
+  overflow: hidden;
+}
+.scuba-boss-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #7a0c0c, #e0402a);
+  transition: width 0.25s;
+}
+.scuba-boss.abyssal .scuba-boss-fill {
+  background: linear-gradient(90deg, #0c3a6a, #6fc8ff);
+}
+.scuba-boss-pips {
+  margin-top: 3px;
+  font-size: 12px;
+  font-weight: bold;
+  color: #ffd27a;
+  text-shadow: 0 2px 0 #000;
+  min-height: 1em;
+}
+
+/* The dive's summary under the haul. */
+.haul-reveal .haul-summary {
+  font-size: 13px;
+  color: #e8fbff;
+  background: rgba(10, 20, 28, 0.75);
+  padding: 4px 12px;
+  border-radius: 10px;
+  text-shadow: 0 1px 0 #000;
+}
+
+/* Wounded: a red bar, healing down. */
+.scuba-injury-fill {
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, #a01818, #ff5a4a);
+  transition: width 0.4s;
+}
+.scuba-injury-label {
+  color: #ff8a7a;
+  animation: scuba-heart-beat 1.2s ease-in-out infinite;
+}

@@ -48,6 +48,8 @@ export interface Relief {
   posts?: { x: number; y: number; z: number }[];
   /** Vertices of its mesh: one every this many px (a small piece: finer). */
   step?: number;
+  /** Its picture for the 3D view: without the shadow painted on for the flat one (in 3D that'd lie on the ground in front of it, the wrong shape). */
+  tex3d?: Texture;
   /** The ground it covers (rows) and how high it gets (worked out when first needed). */
   extent?: { y0: number; y1: number; up: number };
   /** How high it stands at its highest (worked out when first needed). */
@@ -107,6 +109,9 @@ export function settle(r: Relief, top: number) {
   }
 }
 
+/** The pixels the piece being painted has its flat view's shadow on (x, y pairs). */
+let shaded: number[] = [];
+
 /** The relief being drawn now (set while a piece is painted). */
 let drawing: Relief | null = null;
 
@@ -138,6 +143,82 @@ function hash(x: number, y: number, salt = 0): number {
 
 type RGB = [number, number, number];
 const rgb = (c: RGB) => `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`;
+
+/**
+ * Solid pixels painted straight into a buffer the canvas's size, then laid
+ * over it in one go: the very pixels `px` would set one at a time (each
+ * a colour parsed and a rectangle filled: tens of thousands for a ramp, a
+ * fifth of a second), for next to nothing.
+ */
+/**
+ * A height field's heights, each worked out once (painting it asks each
+ * point's, and its neighbours', nine times over: a ramp's curve each time).
+ */
+function grid(w: number, d: number, z: (x: number, y: number) => number): (x: number, y: number) => number {
+  const g = new Float64Array(w * d);
+  for (let y = 0; y < d; y++) for (let x = 0; x < w; x++) g[y * w + x] = z(x, y);
+  return (x, y) => g[y * w + x];
+}
+
+/** What one pixel of `css` comes out as, laid on nothing (so a buffer can hold exactly what filling it would leave). */
+const laidOnNothing = new Map<string, Uint8ClampedArray>();
+function pixelOf(css: string): Uint8ClampedArray {
+  let b = laidOnNothing.get(css);
+  if (!b) {
+    const c = document.createElement("canvas");
+    c.width = c.height = 1;
+    const x = c.getContext("2d", { willReadFrequently: true })!;
+    x.fillStyle = css;
+    x.fillRect(0, 0, 1, 1);
+    laidOnNothing.set(css, (b = x.getImageData(0, 0, 1, 1).data));
+  }
+  return b;
+}
+
+class Pixels {
+  private img: ImageData;
+  private d: Uint8ClampedArray;
+  private w: number;
+  private h: number;
+
+  constructor(private ctx: CanvasRenderingContext2D) {
+    this.w = ctx.canvas.width;
+    this.h = ctx.canvas.height;
+    this.img = new ImageData(this.w, this.h);
+    this.d = this.img.data;
+  }
+
+  /** Exactly these bytes at (x, y) (a see-through pixel, as `pixelOf` gives). */
+  put(x: number, y: number, b: Uint8ClampedArray) {
+    if (x < 0 || y < 0 || x >= this.w || y >= this.h) return;
+    const i = (y * this.w + x) * 4;
+    this.d[i] = b[0];
+    this.d[i + 1] = b[1];
+    this.d[i + 2] = b[2];
+    this.d[i + 3] = b[3];
+  }
+
+  /** As `px(ctx, rgb(c), x, y)`. */
+  set(x: number, y: number, c: RGB) {
+    const X = Math.round(x);
+    const Y = Math.round(y);
+    if (X < 0 || Y < 0 || X >= this.w || Y >= this.h) return;
+    const i = (Y * this.w + X) * 4;
+    this.d[i] = c[0] | 0;
+    this.d[i + 1] = c[1] | 0;
+    this.d[i + 2] = c[2] | 0;
+    this.d[i + 3] = 255;
+  }
+
+  /** Laid over what's on the canvas (only where something was set: the rest's left as it was). */
+  flush() {
+    const c = document.createElement("canvas");
+    c.width = this.w;
+    c.height = this.h;
+    c.getContext("2d")!.putImageData(this.img, 0, 0);
+    this.ctx.drawImage(c, 0, 0);
+  }
+}
 const mix = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
 /** Poured concrete: lit tops, the faces under them darker, the ramps' faces in between by how they face the light. */
@@ -169,6 +250,7 @@ const shadowRoom = (h: number): [number, number] => [Math.ceil(h * SHADOW_X) + 2
  * (Drawn first: the piece itself goes over its own.)
  */
 function castShadow(ctx: CanvasRenderingContext2D, w: number, d: number, top: number, z: (x: number, y: number) => number) {
+  z = grid(w, d, z);
   const [mx, my] = shadowRoom(Math.max(z(0, 0), z(w - 1, 0), z(0, d - 1), z(w - 1, d - 1), z(w >> 1, d >> 1)));
   const W = w + mx;
   const D = d + my;
@@ -188,21 +270,22 @@ function castShadow(ctx: CanvasRenderingContext2D, w: number, d: number, top: nu
       }
     }
   }
+  // (Into a buffer, laid over in one go: no two of its pixels overlap, and it's drawn on nothing, so it's the same as one by one.)
+  const out = new Pixels(ctx);
+  const deep = pixelOf("rgba(40,36,30,0.22)");
+  const edge = pixelOf("rgba(40,36,30,0.12)");
   for (let y = 0; y < D; y++) {
     for (let x = 0; x < W; x++) {
       if (!dark[y * W + x]) continue;
       // Softer at its edge (fewer shaded around it).
-      let near = 0;
-      for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
-        const nx = x + dx;
-        const ny = y + dy;
-        if (nx >= 0 && ny >= 0 && nx < W && ny < D && dark[ny * W + nx]) near++;
-      }
-      ctx.fillStyle = `rgba(40,36,30,${near === 4 ? 0.22 : 0.12})`;
-      ctx.fillRect(x, top + y, 1, 1);
-      mark(drawing, x, top + y, y, 0);
+      const near =
+        (x > 0 && dark[y * W + x - 1] ? 1 : 0) + (x + 1 < W && dark[y * W + x + 1] ? 1 : 0) + (y > 0 && dark[(y - 1) * W + x] ? 1 : 0) + (y + 1 < D && dark[(y + 1) * W + x] ? 1 : 0);
+      out.put(x, top + y, near === 4 ? deep : edge);
+      // (Only for the flat view: see `tex3d`.)
+      shaded.push(x, top + y);
     }
   }
+  out.flush();
 }
 
 /**
@@ -214,6 +297,8 @@ function castShadow(ctx: CanvasRenderingContext2D, w: number, d: number, top: nu
  * to the ground, its face. `hMax`: how high it gets.
  */
 function heightField(ctx: CanvasRenderingContext2D, w: number, d: number, top: number, z: (x: number, y: number) => number, salt: number, hMax = 1, seams = false, smooth = false) {
+  z = grid(w, d, z);
+  const out = new Pixels(ctx);
   for (let x = 0; x < w; x++) {
     for (let y = 0; y < d; y++) {
       const h = z(x, y);
@@ -242,7 +327,7 @@ function heightField(ctx: CanvasRenderingContext2D, w: number, d: number, top: n
       }
       if (k % 11 === 0) c = mix(c, [120, 116, 110], 0.18);
       else if (k % 13 === 0) c = mix(c, [250, 248, 240], 0.25);
-      px(ctx, rgb(c), x, sy);
+      out.set(x, sy, c);
       mark(drawing, x, sy, y, h);
       // Down to the next point south: a slope (the same surface, stretched
       // down the screen), or a drop (a face, down to what's in front: the
@@ -254,19 +339,20 @@ function heightField(ctx: CanvasRenderingContext2D, w: number, d: number, top: n
       const slope = y + 1 < d && (smooth ? next > 0.5 : fall <= 3);
       for (let f = 1; f <= fall; f++) {
         if (slope) {
-          px(ctx, rgb(hash(x, sy + f, salt + 2) % 13 === 0 ? mix(c, [120, 116, 110], 0.15) : c), x, sy + f);
+          out.set(x, sy + f, hash(x, sy + f, salt + 2) % 13 === 0 ? mix(c, [120, 116, 110], 0.15) : c);
           mark(drawing, x, sy + f, y + f / fall, h - ((h - next) * f) / fall);
           continue;
         }
         const t = f / Math.max(1, fall);
         let fc = mix(FACE, FACE_DARK, t * 0.8);
         if (hash(x, sy + f, salt + 1) % 17 === 0) fc = mix(fc, [100, 96, 90], 0.2);
-        px(ctx, rgb(fc), x, sy + f);
+        out.set(x, sy + f, fc);
         // A face: straight down at its edge.
         mark(drawing, x, sy + f, y + 0.5, h - f);
       }
     }
   }
+  out.flush();
 }
 
 /** A steel coping pipe along a line of screen points. */
@@ -610,6 +696,24 @@ export function skateObject(o: MapObject): { texture: Texture; overhang: number;
   }
   const r = drawing;
   drawing = null;
+  // Its 3D picture: the shadow taken off where nothing of it stands over it.
+  if (r && shaded.length) {
+    const c3 = document.createElement("canvas");
+    c3.width = made.c.width;
+    c3.height = made.c.height;
+    const g = c3.getContext("2d")!;
+    g.drawImage(made.c, 0, 0);
+    const img = g.getImageData(0, 0, c3.width, c3.height);
+    for (let k = 0; k < shaded.length; k += 2) {
+      const x = shaded[k];
+      const y = shaded[k + 1];
+      if (x >= r.w || y >= r.h || !Number.isNaN(r.gy[y * r.w + x])) continue;
+      img.data[(y * c3.width + x) * 4 + 3] = 0;
+    }
+    g.putImageData(img, 0, 0);
+    r.tex3d = texture(c3);
+  }
+  shaded = [];
   if (r) settle(r, made.top);
   return { texture: texture(made.c), overhang: made.top, left: 0, relief: r ?? undefined };
 }

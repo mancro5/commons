@@ -173,21 +173,30 @@ export class Hud {
         <div class="pill place"></div>
         <div class="top-right">
           <div class="pill coins" title="Coins"></div>
-          <button type="button" class="pill btn map-btn" title="City map (M)" aria-label="City map"><img class="px-icon" alt="" width="24" height="24" src="${iconUrl("map")}" /></button>
-          <button type="button" class="pill btn bag-btn" title="Bag (B)" aria-label="Bag"><img class="px-icon" alt="" width="24" height="24" src="${iconUrl("bag")}" /></button>
-          <button type="button" class="pill btn album-btn extra" title="Naturalist's Journal (L)" aria-label="Journal"><img class="px-icon" alt="" width="24" height="24" src="${iconUrl("book")}" /></button>
-          <button type="button" class="pill btn friends-btn extra" title="Friends (F)" aria-label="Friends"><img class="px-icon" alt="" width="24" height="24" src="${iconUrl("friends")}" /><span class="online-dot" hidden></span></button>
-          <button type="button" class="pill btn daily-btn" title="Daily missions" aria-label="Daily missions"><img class="px-icon" alt="" width="24" height="24" src="${iconUrl("daily")}" /><span class="badge-count" hidden>!</span></button>
-          <button type="button" class="pill btn notes-btn" title="Notifications (N)" aria-label="Notifications"><img class="px-icon" alt="" width="24" height="24" src="${iconUrl("bell")}" /><span class="badge-count" hidden></span></button>
-          <button type="button" class="pill btn clubs-btn" title="Clubs (K)" aria-label="Clubs"><img class="px-icon" alt="" width="24" height="24" src="${iconUrl("shield")}" /><span class="badge-count" hidden>!</span></button>
-          <button type="button" class="pill btn phone-btn" title="Phone" aria-label="Phone" hidden><img class="px-icon" alt="" width="24" height="24" src="${iconUrl("phone")}" /></button>
-          <button type="button" class="pill btn books-btn" title="Your library books" aria-label="Your library books" hidden><img class="px-icon" alt="" width="24" height="24" src="${iconUrl("books")}" /><span class="badge-count"></span></button>
-          <button type="button" class="pill btn sound-btn extra" title="Sound" aria-label="Sound"><img class="px-icon" alt="" width="24" height="24" src="${iconUrl("sound")}" /></button>
-          <button type="button" class="pill btn view-btn" title="Switch to 3D view" aria-label="Switch to 3D view"><img class="px-icon" alt="" width="24" height="24" src="${iconUrl("view3d")}" /></button>
-          <button type="button" class="pill btn cine-btn" title="Cinematic view" aria-label="Cinematic view" aria-pressed="false" hidden><img class="px-icon" alt="" width="24" height="24" src="${iconUrl("viewcine")}" /></button>
-          <button type="button" class="pill btn hideui-btn extra" title="Hide the buttons and panels (H)" aria-label="Hide the buttons and panels"><img class="px-icon" alt="" width="24" height="24" src="${iconUrl("eye")}" /></button>
-          <button type="button" class="pill btn settings-btn" title="Settings" aria-label="Settings"><img class="px-icon" alt="" width="24" height="24" src="${iconUrl("gear")}" /></button>
-          <button type="button" class="pill btn more-btn" title="More" aria-label="More" aria-expanded="false"><img class="px-icon" alt="" width="24" height="24" src="${iconUrl("more")}" /></button>
+          <div class="hud-group" aria-label="You">
+            <button type="button" class="pill btn bag-btn" title="Bag (B)" aria-label="Bag"><img class="px-icon" alt="" width="24" height="24" src="${iconUrl("bag")}" /><span class="btn-label">Bag</span></button>
+            <button type="button" class="pill btn map-btn" title="City map (M)" aria-label="City map"><img class="px-icon" alt="" width="24" height="24" src="${iconUrl("map")}" /><span class="btn-label">Map</span></button>
+            <button type="button" class="pill btn daily-btn" title="Daily missions" aria-label="Daily missions"><img class="px-icon" alt="" width="24" height="24" src="${iconUrl("daily")}" /><span class="btn-label">Daily</span><span class="badge-count" hidden>!</span></button>
+            <button type="button" class="pill btn album-btn extra" title="Naturalist's Journal (L)" aria-label="Journal"><img class="px-icon" alt="" width="24" height="24" src="${iconUrl("book")}" /><span class="btn-label">Journal</span></button>
+            <button type="button" class="pill btn books-btn" title="Your library books" aria-label="Your library books" hidden><img class="px-icon" alt="" width="24" height="24" src="${iconUrl("books")}" /><span class="btn-label">Books</span><span class="badge-count"></span></button>
+          </div>
+          <div class="hud-group" aria-label="People">
+            <button type="button" class="pill btn friends-btn extra" title="Friends (F)" aria-label="Friends"><img class="px-icon" alt="" width="24" height="24" src="${iconUrl("friends")}" /><span class="btn-label">Friends</span><span class="online-dot" hidden></span></button>
+            <button type="button" class="pill btn clubs-btn" title="Clubs (K)" aria-label="Clubs"><img class="px-icon" alt="" width="24" height="24" src="${iconUrl("shield")}" /><span class="btn-label">Clubs</span><span class="badge-count" hidden>!</span></button>
+            <button type="button" class="pill btn notes-btn" title="Notifications (N)" aria-label="Notifications"><img class="px-icon" alt="" width="24" height="24" src="${iconUrl("bell")}" /><span class="btn-label">Alerts</span><span class="badge-count" hidden></span></button>
+            <button type="button" class="pill btn phone-btn" title="Phone" aria-label="Phone" hidden><img class="px-icon" alt="" width="24" height="24" src="${iconUrl("phone")}" /><span class="btn-label">Phone</span></button>
+          </div>
+          <div class="hud-group" aria-label="View">
+            <button type="button" class="pill btn view-btn" title="Switch to 3D view" aria-label="Switch to 3D view"><img class="px-icon" alt="" width="24" height="24" src="${iconUrl("view3d")}" /><span class="btn-label">3D</span></button>
+            <button type="button" class="pill btn cine-btn" title="Cinematic view" aria-label="Cinematic view" aria-pressed="false" hidden><img class="px-icon" alt="" width="24" height="24" src="${iconUrl("viewcine")}" /><span class="btn-label">Cinema</span></button>
+            <button type="button" class="pill btn full-btn extra" title="Full screen (F11)" aria-label="Full screen"><img class="px-icon" alt="" width="24" height="24" src="${iconUrl("fullscreen")}" /><span class="btn-label">Full</span></button>
+            <button type="button" class="pill btn hideui-btn extra" title="Hide the buttons and panels (H)" aria-label="Hide the buttons and panels"><img class="px-icon" alt="" width="24" height="24" src="${iconUrl("eye")}" /><span class="btn-label">Hide</span></button>
+          </div>
+          <div class="hud-group" aria-label="Settings">
+            <button type="button" class="pill btn sound-btn extra" title="Sound" aria-label="Sound"><img class="px-icon" alt="" width="24" height="24" src="${iconUrl("sound")}" /><span class="btn-label">Sound</span></button>
+            <button type="button" class="pill btn settings-btn" title="Settings" aria-label="Settings"><img class="px-icon" alt="" width="24" height="24" src="${iconUrl("gear")}" /><span class="btn-label">Settings</span></button>
+            <button type="button" class="pill btn more-btn" title="More" aria-label="More" aria-expanded="false"><img class="px-icon" alt="" width="24" height="24" src="${iconUrl("more")}" /><span class="btn-label">More</span></button>
+          </div>
           <div class="pill nearby" title="People in view"></div>
         </div>
       </div>
@@ -253,11 +262,29 @@ export class Hud {
     const cineBtn = root.querySelector<HTMLButtonElement>(".cine-btn")!;
     cineBtn.onclick = () => setSettings({ cinema: !settings.cinema });
     root.querySelector<HTMLButtonElement>(".hideui-btn")!.onclick = () => showUi(false);
+    // Full screen (the browser's own), and back: the button shows which it'll do.
+    const fullBtn = root.querySelector<HTMLButtonElement>(".full-btn")!;
+    fullBtn.onclick = () => {
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+      else void document.documentElement.requestFullscreen().catch(() => {});
+    };
+    const fullShown = () => {
+      const on = !!document.fullscreenElement;
+      fullBtn.querySelector("img")!.src = iconUrl(on ? "unfullscreen" : "fullscreen");
+      fullBtn.title = on ? "Leave full screen" : "Full screen (F11)";
+      fullBtn.setAttribute("aria-label", fullBtn.title);
+      fullBtn.querySelector(".btn-label")!.textContent = on ? "Exit full" : "Full";
+    };
+    document.addEventListener("fullscreenchange", fullShown);
+    // The chat bar: out all the time (⚙️), or folded into its button until you chat.
+    onSettings((s) => document.body.classList.toggle("chat-folded", !s.chatBar));
+    document.body.classList.toggle("chat-folded", !settings.chatBar);
     onSettings((s) => {
       const next = s.view3d ? "2D" : "3D";
       viewBtn.title = `Switch to ${next} view`;
       viewBtn.setAttribute("aria-label", viewBtn.title);
       viewBtn.querySelector("img")!.src = iconUrl(s.view3d ? "view2d" : "view3d");
+      viewBtn.querySelector(".btn-label")!.textContent = next;
       // The cinematic view's own button, if it's turned on (⚙️).
       cineBtn.hidden = !s.cineOn;
       // (Turned off while it's on: out of it, and not straight back in when it's turned on again.)
@@ -312,7 +339,8 @@ export class Hud {
     chatFab.className = "chat-fab";
     chatFab.title = "Chat";
     chatFab.setAttribute("aria-label", "Chat");
-    chatFab.replaceChildren(pxIcon("chat"));
+    chatFab.replaceChildren(pxIcon("chat"), Object.assign(document.createElement("span"), { className: "chat-fab-label", textContent: "Chat" }));
+    chatFab.title = "Chat (Enter)";
     // (Focused straight from the tap, so the phone's keyboard comes up.)
     chatFab.onclick = () => {
       bottom.classList.add("chatting");
@@ -721,6 +749,8 @@ export class Hud {
   }
 
   focusChat() {
+    // (Folded away: out first, so it can take the typing.)
+    this.input.closest(".bottom")?.classList.add("chatting");
     this.input.focus();
   }
 }

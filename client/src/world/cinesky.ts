@@ -282,6 +282,8 @@ export class CineSky {
   private stars = [new Graphics(), new Graphics(), new Graphics()];
   private starKey = "";
   private sun: Sprite;
+  /** Where the sun is on screen (px) and how clear the sky is, this frame; null: not up, or clouded over. */
+  sunSeen: { x: number; y: number; clear: number } | null = null;
   private sunCore: Sprite;
   private moon: Sprite;
   private moonGlow: Sprite;
@@ -401,6 +403,7 @@ export class CineSky {
     const sy = f.horizon * (1.02 - Math.sin(Math.max(0, Math.min(1, s)) * Math.PI) * 0.98);
     const big = f.h * (0.75 + low * 0.5);
     this.sun.visible = this.sunCore.visible = sunUp && clear > 0;
+    this.sunSeen = sunUp && clear > 0 ? { x: sx, y: sy, clear } : null;
     this.sun.position.set(sx, sy);
     this.sun.width = this.sun.height = big;
     this.sun.tint = mix(0xfff6dc, 0xffb05a, low);

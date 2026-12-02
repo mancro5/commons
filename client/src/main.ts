@@ -69,6 +69,7 @@ import { BlackjackPanel, CagePanel, Casino, RoulettePanel, SlotsPanel, Tables } 
 import { MegaSlotsPanel, RacePanel } from "./ui/casinogames";
 import { LeaderboardPanel } from "./ui/leaderboard";
 import { SalvageGame } from "./ui/salvage";
+import { ScubaGame } from "./ui/scuba";
 import { MOODS, MoodPicker, OfferCard } from "./activities/together";
 import { GATHERINGS, Welcome, nextOccurrence } from "./welcome";
 import { Soundscape } from "./ambient/sound";
@@ -85,6 +86,7 @@ import { styleFor } from "./world/art";
 import { SettingsPanel } from "./ui/settings";
 import { onSettings } from "./settings";
 import { setSfxVolume } from "./ambient/sfx";
+import { setStepVolume } from "./ambient/footsteps";
 import { setMusicVolume } from "./activities/jam";
 import { FriendsPanel, type NoteActions, NotificationsPanel, NotifyPopups } from "./ui/social";
 import { GoalPanel, QuarterPanel, RequestsPanel } from "./ui/town";
@@ -216,6 +218,29 @@ async function main() {
   fpsEl.hidden = true;
   document.body.append(fpsEl);
   let fpsAt = 0;
+  // The frame rate: held to 30 or 60; as fast as the screen refreshes (the browser's own pace); or
+  // unlocked, the ticker driven as fast as the page can turn over, not waiting for the screen.
+  let unlocked = 0;
+  let capped = "";
+  const spin = new MessageChannel();
+  spin.port1.onmessage = () => {
+    if (!unlocked) return;
+    app.ticker.update(performance.now());
+    spin.port2.postMessage(0);
+  };
+  const capFrames = (cap: string) => {
+    if (cap === capped) return;
+    capped = cap;
+    app.ticker.maxFPS = cap === "30" ? 30 : cap === "60" ? 60 : 0;
+    if (cap === "unlocked" && !unlocked) {
+      unlocked = 1;
+      app.ticker.stop();
+      spin.port2.postMessage(0);
+    } else if (cap !== "unlocked" && unlocked) {
+      unlocked = 0;
+      app.ticker.start();
+    }
+  };
   app.ticker.add(() => {
     if (fpsEl.hidden || performance.now() - fpsAt < 500) return;
     fpsAt = performance.now();
@@ -223,6 +248,7 @@ async function main() {
   });
   onSettings((s) => {
     setSfxVolume(s.master * s.sfx);
+    setStepVolume(s.steps);
     sound.setVolume(s.master * s.ambience);
     setMusicVolume(s.master * s.music);
     const res = s.quality === "high" ? Math.min(window.devicePixelRatio || 1, 2) : 1;
@@ -231,6 +257,7 @@ async function main() {
       app.renderer.resize(app.screen.width, app.screen.height);
     }
     fpsEl.hidden = !s.fps;
+    capFrames(s.fpsCap);
   });
   const settingsPanel = new SettingsPanel({
     muted: () => sound.muted,
@@ -584,6 +611,7 @@ async function main() {
     plot: new PlotMenu(eco, (x, y, action, item) => game?.plotAction(x, y, action, item)),
     reel: new ReelGame(),
     salvage: new SalvageGame(),
+    scuba: new ScubaGame(),
     place,
     menu: new ActionMenu(),
     social,

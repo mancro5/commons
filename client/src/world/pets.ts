@@ -355,6 +355,18 @@ export class PetSprite {
   onLand: ((px: number) => void) | null = null;
   private shade = new Graphics();
   private puffAt = -1e9;
+  /** How the view sees what lies on the ground (the scene), for its board and its shadow; without it, side on and as drawn. */
+  ground: { across(dx: number, dy: number, flat: number): number; readonly flatSquash: number } | null = null;
+  /** Which way it's rolling (world px, kept while it's still), and where it was. */
+  private rollDir = { x: 1, y: 0 };
+  private rollAt: { x: number; y: number } | null = null;
+
+  /** Rolling from where it was to (x, y) (world px): which way, for its board. */
+  private rolled(x: number, y: number) {
+    const was = this.rollAt;
+    if (was && Math.hypot(x - was.x, y - was.y) > 0.3) this.rollDir = { x: x - was.x, y: y - was.y };
+    this.rollAt = { x, y };
+  }
 
   /** Skating: on its board, tipped with the ramp it's on, through the airs and the flips and down again. */
   private drawRide(now: number, r: Ride) {
@@ -382,7 +394,10 @@ export class PetSprite {
     const wide = Math.max(0.35, Math.abs(c));
     this.boardG.position.set(fx, fy);
     this.boardG.rotation = turn;
-    this.boardG.scale.x = wide;
+    // (In the cinematic view, seen from behind: its board end on as it rolls away from you, or toward you.)
+    this.rolled(r.x, r.y);
+    const a = Math.atan2(this.rollDir.y, this.rollDir.x) + r.spin;
+    this.boardG.scale.x = this.ground ? this.ground.across(Math.cos(a), Math.sin(a), wide) : wide;
     const up = r.bail ? 0 : BOARD_H + (flying ? 1 : r.speed > 14 ? Math.round(Math.max(0, Math.sin(now / 70)) * 0.6) : 0);
     this.body.anchor.set(0.5, 1);
     this.body.rotation = turn;
@@ -395,7 +410,7 @@ export class PetSprite {
     // Its shadow on whatever's under it, and the dust as it lands.
     const g = this.shade.clear();
     const w = Math.max(4, 11 - r.air * 0.05);
-    g.ellipse(0, Math.round(r.air) + 1, w, Math.max(1.2, 2.6 - r.air * 0.012)).fill({ color: 0x000000, alpha: Math.max(0.08, 0.26 - r.air * 0.0018) });
+    g.ellipse(0, Math.round(r.air) + 1, w, Math.max(1.2, 2.6 - r.air * 0.012) * (this.ground?.flatSquash ?? 1)).fill({ color: 0x000000, alpha: Math.max(0.08, 0.26 - r.air * 0.0018) });
     if (since < 320) {
       const k = since / 320;
       for (const side of [-1, 1]) for (let i = 0; i < 3; i++) g.rect(Math.round(side * (7 + k * (9 + i * 4))), Math.round(r.air - k * (3 + i * 2)), 2, 2).fill({ color: 0xd8d2c4, alpha: 0.8 * (1 - k) });
@@ -410,7 +425,8 @@ export class PetSprite {
     if (this.ride) return this.drawRide(now, this.ride);
     this.shade.clear();
     this.body.scale.y = 1;
-    this.boardG.scale.x = 1;
+    this.rolled(this.pos.x * TILE, this.pos.y * TILE);
+    this.boardG.scale.x = this.ground ? this.ground.across(this.rollDir.x, this.rollDir.y, 1) : 1;
     this.boardG.position.set(0, 0);
     this.boardG.rotation = 0;
     // Ground covered since the last frame (a jump through a door doesn't count).

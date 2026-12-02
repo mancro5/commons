@@ -4,7 +4,7 @@
 // growl, and (the best of them) that shield bursting like thick glass.
 
 import { bar } from "./salvagesfx";
-import { at, burst, hit, mode, pick, play, render, tone } from "./sfx";
+import { at, burst, hit, mode, pick, play, render, tone, prepare } from "./sfx";
 
 const rand = (lo: number, hi: number) => lo + Math.random() * (hi - lo);
 
@@ -295,4 +295,22 @@ function renderFoot(): AudioBuffer {
 /** The Goliath's tread. */
 export function giantStep(vol = 1) {
   play(pick("arena-foot", renderFoot, 2), at(0), 0.3 * vol, { wet: 0.1 });
+}
+
+/** Every one of these sounds, made ahead when there's a moment (so none stops a fight the first time it's heard). */
+export function warmUp() {
+  prepare("arena-wings", renderWings, 2);
+  prepare("arena-potion", renderPotion, 2);
+  prepare("arena-shieldup", renderShieldUp, 2);
+  prepare("arena-burst", renderBurst, 3);
+  prepare("arena-fury", renderFury, 2);
+  prepare("arena-wall", renderWallSlam, 3);
+  prepare("arena-guard", renderGuard, 4);
+  prepare("arena-parry", renderParry, 2);
+  prepare("arena-gbreak", renderGuardBreak, 2);
+  prepare("arena-quake", renderQuake, 2);
+  prepare("arena-ko", renderKo, 2);
+  prepare("arena-full", renderChargeFull, 3);
+  prepare("arena-body", renderBodyHit, 3);
+  prepare("arena-foot", renderFoot, 2);
 }

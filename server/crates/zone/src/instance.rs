@@ -27,6 +27,7 @@ mod petduo;
 mod petwalk;
 mod pool;
 mod rps;
+mod scuba;
 mod skate;
 mod together;
 
@@ -196,6 +197,8 @@ struct Avatar {
     game_rl: Bucket,
     /// Jam notes and paint strokes.
     play_rl: Bucket,
+    /// Scuba diving together: the creatures and lines passed on (several a second).
+    sync_rl: Bucket,
     /// Occupied bench, if sitting on one.
     seat: Option<u32>,
     /// Where the avatar stands up to.
@@ -885,6 +888,7 @@ impl Instance {
             hit_rl: Bucket::new(4.0, 8.0),
             game_rl: Bucket::new(5.0, 2.0),
             play_rl: Bucket::new(24.0, 12.0),
+            sync_rl: Bucket::new(20.0, 10.0),
             seat: None,
             stand_tile: tile,
             pending: None,
@@ -1134,6 +1138,8 @@ impl Instance {
             ClientMsg::PbLeave {} => self.pb_leave(id),
             ClientMsg::PbStart { bots } => self.pb_start(id, bots, now),
             ClientMsg::PbMove { x, y, aim } => self.pb_move(id, x, y, aim, now),
+            ClientMsg::ScubaMove { pond, x, y, pose, tilt, state } => self.scuba_move(id, pond, x, y, pose, tilt, state, now),
+            ClientMsg::ScubaSync { pond, data } => self.scuba_sync(id, pond, data, now),
             ClientMsg::SkateOn { on, kit } => self.skate_on(id, on, kit, now),
             ClientMsg::SkateMove {
                 x,

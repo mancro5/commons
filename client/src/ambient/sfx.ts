@@ -243,6 +243,16 @@ function later(f: () => void) {
   idle(step);
 }
 
+/**
+ * Makes a sound's variants ahead of time, when there's a moment: its first
+ * play needn't then stop everything for a tenth of a second to make it.
+ */
+export function prepare(key: string, make: () => AudioBuffer, n = 4) {
+  later(() => {
+    if (!variants.has(key)) pick(key, make, n);
+  });
+}
+
 export function pick(key: string, make: () => AudioBuffer, n = 4): AudioBuffer {
   let v = variants.get(key);
   if (!v) {

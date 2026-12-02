@@ -19,7 +19,7 @@ import { bigTrees } from "./bigtrees";
 import { TREE_SWING, treeSwingCanvas } from "./treeart";
 let treeSwingTexture: Texture | null = null;
 import { Grass } from "./grass";
-import { WaterFx } from "./waterfx";
+import { type Pool, WaterFx } from "./waterfx";
 import { LAND_SHRINK, type Patch, footing, grove, woods } from "./farland";
 import { lampAt } from "./lampart";
 import { RUNS } from "./yardart";
@@ -54,6 +54,15 @@ interface Lens {
 const USUAL: Lens = { tilt: TILT, dist: DIST, down: FOCUS_DOWN, zoom: 1 };
 const CINE_OUT: Lens = { tilt: (18 * Math.PI) / 180, dist: 1.5, down: 0.3, zoom: 1.7 };
 const CINE_IN: Lens = { tilt: (36 * Math.PI) / 180, dist: 1.3, down: 0.22, zoom: 1.35 };
+/**
+ * The cinematic view centred on you (⚙️): where you stand on screen then, a
+ * hair below the middle; and, out under the sky, the camera that much lower
+ * (looking more along the ground), so the horizon stays about where it was.
+ */
+const CENTRE_DOWN = 0.08;
+const CENTRE_TILT = (11 * Math.PI) / 180;
+/** How far over to that the setting goes, turned all the way up. */
+const CENTRE_MOST = 0.85;
 /** How long the camera takes to swoop down into it (and back up). */
 const SWOOP_MS = 1500;
 /** The furthest it sees (tiles), and the least it's zoomed (CSS px per art px): seeing further costs. */
@@ -91,6 +100,13 @@ const BEHIND_ALPHA = 0.42;
 const BORN_MS = 700;
 /** In the cinematic view, what stands is drawn right up to the lens (it's slid out of the picture by then), not passed over well before it. */
 const CINE_NEAR = 0.06;
+/** A face's corners, in the order `layCorners` takes them. */
+const QUAD_CORNERS: [number, number][] = [
+  [0, 0],
+  [1, 0],
+  [0, 1],
+  [1, 1],
+];
 /** A building's side, in this many slices, front to back: each sorts at its own depth. */
 const SLICES = 4;
 /** A building stood between you and the lens: it clears with its edge this near (tiles) to one side of you (nearer the lens, this much further off: it'd be most of the picture), and is back once it's this much more (never left half there). */
@@ -213,6 +229,8 @@ const FLAT_OBJECTS = new Set(["dance_floor", "concert_stage", "pb_field", "pb_pa
 /** Raised pieces that rise to a peak in their middle (sorted by it). */
 const MOUNDS = new Set(["sk_volcano", "sk_pyramid"]);
 const RAISED = new Set(["sk_quarter", "sk_kicker", "sk_box", "sk_stairs", "sk_volcano", "sk_pyramid"]);
+/** Of those, the tall ones (a quarter pipe): nothing stands right up against their side in 3D. */
+const TALL_RAISED = new Set(["sk_quarter"]);
 /** Drawn from above and laid on the ground in 3D, though they sort like things standing there. */
 const LAID_OBJECTS = new Set(["arena_gate_w", "arena_gate_e", "goal", "bowling_lane", "roulette_table", "blackjack_table"]);
 /** What's around a map smaller than the screen; indoors in 3D, the dark over the walls. */
@@ -395,6 +413,13 @@ export class Scene {
   private besideRaised = new Map<number, number>();
   /** Which of those are on a piece's east side. */
   private besideEast = new Set<number>();
+  /**
+   * Tiles right up against a tall ramp's side (a quarter pipe backed onto the
+   * fence): in 3D the fence there would stand in its lip, so it steps aside
+   * (the ramp's back is the wall there).
+   */
+  private againstTall = new Set<number>();
+  private fenceAside = new WeakSet<Container>();
   private cols: number;
   private rows: number;
   private loaded: Range | null = null;
@@ -402,7 +427,9 @@ export class Scene {
   wind = 0.3;
   /** The grass (the city's). */
   grass: Grass | null = null;
-  /** Realistic water (the shaders), made when they're first on. */
+  /** How high the ground stands (px) at world px (x, y): up on a dock or a bridge; 0 on the flat. */
+  standHeight: (x: number, y: number) => number = () => 0;
+  /** Realistic water (⚙️), made when it's first on. */
   private water: WaterFx | null | undefined = undefined;
   private waterShown = false;
 
@@ -411,9 +438,15 @@ export class Scene {
     return this.air.kind;
   }
 
+  /** A pond rounded off by hand (Franci's): realistic water goes by its shape there. */
+  private pool: Pool | null = null;
+  setPool(p: Pool | null) {
+    this.pool = p;
+  }
+
   /** Realistic water, on or off; the hour, how dark, the time. */
   waterOn(on: boolean, hour: number, dark: number, now: number) {
-    if (on && this.water === undefined) this.water = WaterFx.on(this.map);
+    if (on && this.water === undefined) this.water = WaterFx.on(this.map, this.pool);
     const w = this.water;
     if (!w) return;
     this.waterShown = on;
@@ -458,6 +491,8 @@ export class Scene {
   /** The cinematic view: wanted, and how far the camera's swooped down into it (0–1). */
   private wantCine = false;
   private cine = 0;
+  /** How far over to the cinematic view centred on you (⚙️) the camera's gone (0–1). */
+  private centred = Math.max(0, Math.min(1, settings.cineCentre)) * CENTRE_MOST;
   private cineAt = performance.now();
   private sky: CineSky | null = null;
   private lens: CineLens | null = null;
@@ -488,7 +523,11 @@ export class Scene {
   private savedN = 0;
   private worldAt = { x: 0, y: 0, s: 1 };
   /** Where each thing was last drawn in 3D (for tapping an avatar). */
-  private drawn3d = new WeakMap<Container, { x: number; y: number; sx: number; sy: number }>();
+  private drawn3d = new WeakMap<Container, { x: number; y: number; sx: number; sy: number; wx: number; foot: number; s: number; frame: number; tex: Texture | null }>();
+  /** A building's roof mesh, and the building it's on (a tap on the roof is a tap on it). */
+  private roofOf = new WeakMap<MeshPlane, { p: Placed; x0: number; foot: number; frame: number; side?: boolean }>();
+  /** The tilted frames drawn, counted (what was drawn in the last one is what a tap lands on). */
+  private drawnFrame = 0;
   /** Haze toward the horizon, outdoors in 3D. */
   private haze: Sprite | null = null;
   /** Flat things laid in perspective (3D), and the layers drawn in world coordinates that lie flat. */
@@ -498,7 +537,8 @@ export class Scene {
   /** …and the ground row each one's north edge is on (px). */
   private reliefTop = new WeakMap<Sprite, number>();
   /** The arena bowl's walls, stood up in 3D: each face, where its corners are, and its depth. */
-  private bowlFaces: { m: MeshPlane; at: (u: number, v: number) => [number, number, number]; foot: number; n: number }[] | null = null;
+  /** The arena bowl's faces: each mesh, its corners (x, y, height: the near-left, near-right, far-left, far-right), its foot, its vertices a side. */
+  private bowlFaces: { m: MeshPlane; c: Float64Array; foot: number; n: number }[] | null = null;
   /** The wall tiles stood up as boxes in 3D: their faces (nearest the top of the drawing order last). */
   private wallBoxes = new Map<Container, MeshPlane[]>();
   private flatLayers = new Set<Container>();
@@ -518,6 +558,7 @@ export class Scene {
           const at = y * map.width + x;
           // (Its own sort depth less a little: drawn just before it.)
           if (x > o.x) this.besideEast.add(at);
+          if (TALL_RAISED.has(o.kind)) this.againstTall.add(at);
           this.besideRaised.set(at, Math.min(this.besideRaised.get(at) ?? Infinity, o.y * TILE + 0.5));
         }
     }
@@ -896,6 +937,7 @@ export class Scene {
         if (WALLS.has(kind)) wallTiles.add(s);
         this.bornAt.set(s, chunk.born);
         this.own.add(s);
+        if ((RUNS.has(kind) || kind === "fence") && this.againstTall.has(y * map.width + x)) this.fenceAside.add(s);
         if ((RUNS.has(kind) || kind === "fence") && runsNorth(map, x, y, kind)) {
           const a = fencePanel(kind, hash(x, y, 5));
           if (a) fenceRuns.set(s, a);
@@ -990,6 +1032,12 @@ export class Scene {
     if (l) l.mesh.filters = filters;
   }
 
+  /** Light, not a thing (a fire's flames): casts no shadow, hides no lamp, never fades from your way, and a tap goes through it. */
+  private shining = new WeakSet<Container>();
+  shines(c: Container) {
+    this.shining.add(c);
+  }
+
   /** What the advanced shaders draw themselves (a reflection): never shadowed or reflected again. */
   private fxSkip = new WeakSet<Container>();
   skipFx(c: Container) {
@@ -1004,7 +1052,9 @@ export class Scene {
 
   /** Where `c` stands on the ground (world px): its feet, as the 3D view has them. */
   groundOf(c: Container): number {
-    return this.footOf(c);
+    // (Up on a dock or a bridge: its deck.)
+    const f = this.footOf(c);
+    return f - this.standHeight(c.position.x, f - 4);
   }
 
   /**
@@ -1068,7 +1118,7 @@ export class Scene {
       if (c.culled || !c.visible || c.zIndex < far || c.zIndex >= 1e7 || c.alpha < 0.3 || !c.renderable) continue;
       if (!(c instanceof Sprite) || c instanceof MeshPlane) continue;
       if (c.texture.height * Math.abs(c.scale.y) < 10) continue;
-      if (lying.has(c) || this.flatLayers.has(c) || this.asIs.has(c) || standingWalls.has(c) || this.fxSkip.has(c)) continue;
+      if (lying.has(c) || this.flatLayers.has(c) || this.asIs.has(c) || standingWalls.has(c) || this.fxSkip.has(c) || this.shining.has(c)) continue;
       out.push(c);
     }
     return out;
@@ -1347,13 +1397,13 @@ export class Scene {
     const { width, height } = this.app.screen;
     // (Asked for a dozen times a frame: worked out again only when the camera's moved.)
     const v0 = this.viewAt;
-    if (v0.w === width && v0.h === height && v0.fx === this.focus.x && v0.fy === this.focus.y && v0.cx === this.cam.x && v0.cy === this.cam.y && v0.s === this.scale && v0.cine === this.cine && v0.z === this.cineZoom && v0.v3 === this.view3d) return v0.r;
+    if (v0.w === width && v0.h === height && v0.fx === this.focus.x && v0.fy === this.focus.y && v0.cx === this.cam.x && v0.cy === this.cam.y && v0.s === this.scale && v0.cine === this.cine && v0.z === this.cineZoom && v0.c === this.centred && v0.v3 === this.view3d) return v0.r;
     const r = this.viewRectNow(width, height);
-    this.viewAt = { w: width, h: height, fx: this.focus.x, fy: this.focus.y, cx: this.cam.x, cy: this.cam.y, s: this.scale, cine: this.cine, z: this.cineZoom, v3: this.view3d, r };
+    this.viewAt = { w: width, h: height, fx: this.focus.x, fy: this.focus.y, cx: this.cam.x, cy: this.cam.y, s: this.scale, cine: this.cine, z: this.cineZoom, c: this.centred, v3: this.view3d, r };
     return r;
   }
 
-  private viewAt = { w: -1, h: -1, fx: 0, fy: 0, cx: 0, cy: 0, s: 0, cine: 0, z: 0, v3: false, r: { x0: 0, y0: 0, x1: 0, y1: 0 } };
+  private viewAt = { w: -1, h: -1, fx: 0, fy: 0, cx: 0, cy: 0, s: 0, cine: 0, z: 0, c: 0, v3: false, r: { x0: 0, y0: 0, x1: 0, y1: 0 } };
 
   private viewRectNow(width: number, height: number): { x0: number; y0: number; x1: number; y1: number } {
     if (this.view3d) {
@@ -1399,12 +1449,22 @@ export class Scene {
   /** The world point (art pixels) on the ground under a screen point. */
   screenToWorld(sx: number, sy: number): TileXY {
     if (this.view3d) {
+      // On something standing (someone, a stall, a lamp): where it stands, not the ground far behind it.
+      const hit = this.pickStanding(sx, sy);
+      if (hit) return hit;
       const p = this.unproject(sx, sy);
       // (A tap on the sky, or far off by the horizon: only as far as you'd walk in one go.)
       const far = this.focus.y - (this.cinematic ? 24 : FAR);
       return { x: p.x, y: Math.max(p.y, (far + 0.5) * TILE) };
     }
     return { x: (sx - this.world.position.x) / this.scale, y: (sy - this.world.position.y) / this.scale };
+  }
+
+  /** Whether screen point (sx, sy) is only sky (or the far-off land by the horizon) in the tilted views: nothing there to tap. */
+  inSky(sx: number, sy: number): boolean {
+    if (!this.view3d || this.pickStanding(sx, sy)) return false;
+    const far = this.focus.y - (this.cinematic ? 24 : FAR);
+    return this.unproject(sx, sy).y < (far + 0.5) * TILE;
   }
 
   screenToTile(sx: number, sy: number): TileXY {
@@ -1454,10 +1514,117 @@ export class Scene {
     return { ...this.tileToScreen(x, foot - up), s: 1 };
   }
 
+  /**
+   * The ground at the foot of whatever stands drawn at screen point (sx, sy)
+   * in the tilted views (the nearest, if several), where it's solid there
+   * (not its see-through edges); null if it's only ground.
+   */
+  private pickStanding(sx: number, sy: number): TileXY | null {
+    const all = this.sorted.children;
+    let best: { x: number; y: number; z: number } | null = null;
+    for (let i = all.length - 1; i >= 0; i--) {
+      const c = all[i];
+      if (c instanceof MeshPlane) {
+        const roof = this.roofOf.get(c);
+        if (roof && roof.frame === this.drawnFrame && !c.destroyed && (!best || c.zIndex > best.z)) {
+          const x = roof.side ? (this.onSide(c, sx, sy) ? 0 : null) : this.onRoof(c, sx, sy);
+          if (x !== null) best = { x: roof.x0 + x, y: roof.foot - 1, z: c.zIndex };
+        }
+        continue;
+      }
+      if (!(c instanceof Sprite) || c.destroyed) continue;
+      const d = this.drawn3d.get(c);
+      if (!d || d.frame !== this.drawnFrame || !c.visible || c.alpha < 0.3 || this.farSprites.has(c) || this.fxSkip.has(c) || this.asIs.has(c) || this.shining.has(c) || lying.has(c)) continue;
+      if (best && c.zIndex <= best.z) continue;
+      const tex = d.tex ?? c.texture;
+      const w = tex.frame.width;
+      const h = tex.frame.height;
+      if (h < 12 || w > 900) continue;
+      // Where in its picture the tap is.
+      const u = (sx - d.x) / d.sx + c.anchor.x * w;
+      const v = (sy - d.y) / d.sy + c.anchor.y * h;
+      if (u < 0 || v < 0 || u >= w || v >= h) continue;
+      const pic = pictureOf(tex);
+      if (pic) {
+        // (Solid there or just beside it: a tap a hair off a thin arm or a hat brim still counts.)
+        const r = Math.max(2, Math.round(6 / Math.abs(d.sx)));
+        const x0 = Math.max(0, Math.floor(u) - r);
+        const y0 = Math.max(0, Math.floor(v) - r);
+        const x1 = Math.min(w, Math.floor(u) + r + 1);
+        const y1 = Math.min(h, Math.floor(v) + r + 1);
+        const px = pic.getContext("2d", { willReadFrequently: true })!.getImageData(tex.frame.x + x0, tex.frame.y + y0, x1 - x0, y1 - y0).data;
+        let solid = false;
+        for (let k = 3; k < px.length && !solid; k += 4) solid = px[k] >= 60;
+        if (!solid) continue;
+      }
+      best = { x: d.wx + (sx - d.x) / d.s, y: d.foot - 1, z: c.zIndex };
+    }
+    return best && { x: best.x, y: best.y };
+  }
+
+  /** Whether a building's side wall (a mesh, columns of quads) is drawn over screen point (sx, sy). */
+  private onSide(m: MeshPlane, sx: number, sy: number): boolean {
+    const pos = m.geometry.positions;
+    const cols = 4;
+    const rows = pos.length / 2 / cols;
+    const uv = m.geometry.uvs;
+    const tex = m.texture;
+    const pic = pictureOf(tex);
+    // (Each little quad of it: the tap inside it, on a side going the same way round all four edges.)
+    for (let j = 0; j + 1 < rows; j++) {
+      for (let i = 0; i + 1 < cols; i++) {
+        const q = [j * cols + i, j * cols + i + 1, (j + 1) * cols + i + 1, (j + 1) * cols + i];
+        let neg = false;
+        let posi = false;
+        for (let e = 0; e < 4; e++) {
+          const a = q[e] * 2;
+          const b = q[(e + 1) % 4] * 2;
+          const cr = (pos[b] - pos[a]) * (sy - pos[a + 1]) - (pos[b + 1] - pos[a + 1]) * (sx - pos[a]);
+          if (cr < 0) neg = true;
+          else if (cr > 0) posi = true;
+        }
+        if (neg && posi) continue;
+        if (!pic) return true;
+        // (Where it's solid: not the sky round a gable.)
+        const u = (uv[q[0] * 2] + uv[q[2] * 2]) / 2;
+        const v = (uv[q[0] * 2 + 1] + uv[q[2] * 2 + 1]) / 2;
+        const px = pic.getContext("2d", { willReadFrequently: true })!.getImageData(Math.floor(tex.frame.x + u * (tex.frame.width - 1)), Math.floor(tex.frame.y + v * (tex.frame.height - 1)), 1, 1).data;
+        if (px[3] >= 60) return true;
+      }
+    }
+    return false;
+  }
+
+  /** How far across its picture (world px) a roof mesh is drawn at screen point (sx, sy), where it's solid; null if not there. */
+  private onRoof(m: MeshPlane, sx: number, sy: number): number | null {
+    const pos = m.geometry.positions;
+    const uv = m.geometry.uvs;
+    const rows = pos.length / 4;
+    for (let j = 0; j + 1 < rows; j++) {
+      const ya = pos[j * 4 + 1];
+      const yb = pos[(j + 1) * 4 + 1];
+      if (sy < Math.min(ya, yb) || sy > Math.max(ya, yb) || ya === yb) continue;
+      const t = (sy - ya) / (yb - ya);
+      const l = pos[j * 4] + (pos[(j + 1) * 4] - pos[j * 4]) * t;
+      const r = pos[j * 4 + 2] + (pos[(j + 1) * 4 + 2] - pos[j * 4 + 2]) * t;
+      if (sx < l || sx > r || r <= l) continue;
+      const u = (sx - l) / (r - l);
+      const tex = m.texture;
+      const pic = pictureOf(tex);
+      if (pic) {
+        const v = uv[j * 4 + 1] + (uv[(j + 1) * 4 + 1] - uv[j * 4 + 1]) * t;
+        const px = pic.getContext("2d", { willReadFrequently: true })!.getImageData(Math.floor(tex.frame.x + u * (tex.frame.width - 1)), Math.floor(tex.frame.y + v * (tex.frame.height - 1)), 1, 1).data;
+        if (px[3] < 60) return null;
+      }
+      return u * tex.frame.width;
+    }
+    return null;
+  }
+
   /** Where `c` is on screen (the 3D view draws it somewhere other than its flat place). */
   screenBounds(c: Container): { minX: number; minY: number; maxX: number; maxY: number } {
     const d = this.view3d ? this.drawn3d.get(c) : undefined;
-    if (!d) return c.getBounds();
+    if (!d || d.frame !== this.drawnFrame) return c.getBounds();
     const b = c.getLocalBounds();
     const [x0, x1] = [d.x + b.minX * d.sx, d.x + b.maxX * d.sx];
     const [y0, y1] = [d.y + b.minY * d.sy, d.y + b.maxY * d.sy];
@@ -1562,9 +1729,42 @@ export class Scene {
     }
   }
 
+  /** Where the horizon was drawn last (screen px), in the cinematic view outdoors. */
+  private horizonAt = 0;
+
+  /**
+   * The sky on screen just now, for the shaders' light (the cinematic view
+   * outdoors only: the others have none): where the horizon is, and the sun
+   * (if it's up and the sky's clear enough to see it), as shares of the screen.
+   */
+  skySeen(): { horizon: number; sun: { x: number; y: number; clear: number } | null } | null {
+    if (!this.view3d || this.cine < 0.5 || !this.open || !this.sky) return null;
+    const { width, height } = this.app.screen;
+    const s = this.sky.sunSeen;
+    return { horizon: this.horizonAt / height, sun: s && { x: s.x / width, y: s.y / height, clear: s.clear } };
+  }
+
   /** Whether the camera's tilted (the 3D view) just now. */
   get tilted(): boolean {
     return this.view3d;
+  }
+
+  /**
+   * How wide something long lying along (dx, dy) on the ground (a skateboard)
+   * looks across the screen, as a share of its length: `flat` as drawn,
+   * except in the cinematic view, seen from behind, where it's end on as it
+   * points away from you (or toward you).
+   */
+  across(dx: number, dy: number, flat: number): number {
+    const l = Math.hypot(dx, dy);
+    if (!this.view3d || this.cine === 0 || l === 0) return flat;
+    return flat + (Math.max(0.36, Math.abs(dx) / l) - flat) * this.cine;
+  }
+
+  /** How tall something lying flat on the ground (a shadow) is drawn, beside what stands there: in the cinematic view, laid right back. */
+  get flatSquash(): number {
+    if (!this.view3d || this.cine === 0) return 1;
+    return 1 + (this.camera().sin - 1) * this.cine;
   }
 
   /** `s` lies on the ground: in 3D it's laid in perspective, not stood up. */
@@ -1579,11 +1779,13 @@ export class Scene {
     // (Easing in and out of the swoop.)
     const k = this.cine * this.cine * (3 - 2 * this.cine);
     const of = (a: number, b: number) => a + (b - a) * k;
-    const tilt = of(USUAL.tilt, to.tilt);
+    const c = this.centred;
+    const tilt = of(USUAL.tilt, this.open ? to.tilt + (CENTRE_TILT - to.tilt) * c : to.tilt);
     const z = this.cine > 0 ? of(this.scale, this.cineScale()) : this.scale;
+    const down = to.down + (CENTRE_DOWN - to.down) * c;
     return {
       ox: width / 2,
-      oy: height / 2 + of(USUAL.down, to.down) * height,
+      oy: height / 2 + of(USUAL.down, down) * height,
       z,
       d: (of(USUAL.dist, to.dist) * height) / z,
       fx: (this.focus.x + 0.5) * TILE,
@@ -1697,13 +1899,31 @@ export class Scene {
     // (A reflection reaches as far over the water as the water's seen to go.)
     const squash = this.cine > 0 && this.fxSkip.has(c) && !this.farSprites.has(c) ? Math.min(1, cam.sin / Math.sin(TILT)) : 1;
     const sy = flat ? p.s * cam.sin : p.s * squash;
+    const wx = c.position.x;
     c.position.set(p.x, p.y + (c.position.y - footY - (this.lifts.get(c) ?? 0)) * sy);
     c.scale.set(c.scale.x * p.s, c.scale.y * sy);
+    // (Where it's seen, for a tap on it to find it there.)
+    if (!flat) {
+      // (The same record, frame after frame: a thousand new ones a frame would be a thousand to sweep up.)
+      const d = this.drawn3d.get(c);
+      const tex = c instanceof Sprite ? c.texture : null;
+      if (d) {
+        d.x = c.position.x;
+        d.y = c.position.y;
+        d.sx = c.scale.x;
+        d.sy = c.scale.y;
+        d.wx = wx;
+        d.foot = footY;
+        d.s = p.s;
+        d.frame = this.drawnFrame;
+        d.tex = tex;
+      } else this.drawn3d.set(c, { x: c.position.x, y: c.position.y, sx: c.scale.x, sy: c.scale.y, wx, foot: footY, s: p.s, frame: this.drawnFrame, tex });
+    }
     const solid = this.cine > 0 && !flat ? this.solidOf.get(c) : undefined;
     if (solid) {
       c.alpha *= this.solidFade(solid, footY, cam);
       if (c.alpha < 0.01) c.visible = false;
-    } else if (this.cine > 0 && !flat && footY > cam.fy && c instanceof Sprite && (this.own.has(c) || c.texture.height > 56 || c.texture.width > 56)) {
+    } else if (this.cine > 0 && !flat && footY > cam.fy && c instanceof Sprite && !this.shining.has(c) && (this.own.has(c) || c.texture.height > 56 || c.texture.width > 56)) {
       const w = c.texture.width * Math.abs(c.scale.x);
       const h = c.texture.height * Math.abs(c.scale.y);
       const left = c.position.x - c.anchor.x * w;
@@ -1732,8 +1952,12 @@ export class Scene {
     const n = Math.min(33, Math.max(3, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) / LAY_STEP) + 1));
     let l = this.laid.get(c);
     if (l && (l.texture !== texture || l.n !== n)) {
+      // (Its old picture let go of first: freed while still bound, the renderer complains.)
+      l.mesh.texture = Texture.EMPTY;
       l.mesh.destroy();
-      if (l.rt && l.rt !== rt) l.rt.destroy(true);
+      // (And freed a moment later, once no frame being drawn still has it bound.)
+      const old = l.rt && l.rt !== rt ? l.rt : null;
+      if (old) window.setTimeout(() => old.destroy(true), 500);
       l = undefined;
     }
     if (!l) {
@@ -1744,7 +1968,8 @@ export class Scene {
     }
     const m = l.mesh;
     m.zIndex = this.flatOver.has(c) ? 1e9 : c.zIndex;
-    m.alpha = this.cine > 0 ? c.alpha * this.farFade(c, (y0 + y1) / 2, cam) : c.alpha;
+    // (A layer over the ground (the shadows) reaches from right by the lens to far off: no one depth to fade it by.)
+    m.alpha = this.cine > 0 && !this.flatLayers.has(c) ? c.alpha * this.farFade(c, (y0 + y1) / 2, cam) : c.alpha;
     m.blendMode = c.blendMode;
     if (c instanceof Sprite) m.tint = c.tint;
     m.visible = c.visible;
@@ -1778,14 +2003,15 @@ export class Scene {
     const ny = upright ? r.h + 1 : Math.ceil(r.h / step) + 1;
     const n = nx * 1000 + ny;
     let l = this.laid.get(s);
-    if (l && (l.texture !== s.texture || l.n !== n)) {
+    const tex = r.tex3d ?? s.texture;
+    if (l && (l.texture !== tex || l.n !== n)) {
       l.mesh.destroy();
       l = undefined;
     }
     if (!l) {
-      const mesh = new MeshPlane({ texture: s.texture, verticesX: nx, verticesY: ny });
+      const mesh = new MeshPlane({ texture: tex, verticesX: nx, verticesY: ny });
       mesh.autoResize = false;
-      l = { mesh, texture: s.texture, rt: null, n };
+      l = { mesh, texture: tex, rt: null, n };
       this.laid.set(s, l);
       this.sorted.addChild(mesh);
     }
@@ -2150,12 +2376,22 @@ export class Scene {
     const wall = sd.rows[sd.rows.length - 1];
     const at = this.project(cam.fx, Math.min(foot, limit), cam)!;
     const far = this.project(cam.fx, back, cam)!;
-    // (Each depth back along it seen once.)
-    const seen = new Map<number, { x: number; y: number; s: number }>();
+    // (Each depth back along it seen once. The map and its points are used over: dozens of buildings, every frame.)
+    const seen = this.sideSeen;
+    seen.clear();
+    let used = 0;
     const view = (z: number) => {
       const key = Math.round(z * 4);
       let q = seen.get(key);
-      if (!q) seen.set(key, (q = this.project(cam.fx, Math.min(foot - z, limit), cam)!));
+      if (!q) {
+        const p = this.project(cam.fx, Math.min(foot - z, limit), cam)!;
+        q = this.sidePoints[used] ??= { x: 0, y: 0, s: 0 };
+        used++;
+        q.x = p.x;
+        q.y = p.y;
+        q.s = p.s;
+        seen.set(key, q);
+      }
       return q;
     };
     for (let right = 0; right < 2; right++) {
@@ -2186,6 +2422,8 @@ export class Scene {
           }
         }
         m.geometry.getBuffer("aPosition").update();
+        // (A tap on it is a tap on the building: at its front, just in from that end.)
+        this.roofIs(m, p, x0 + (right ? wall.r - 12 : wall.l + 12), foot, true);
       }
     }
     const roof = this.roofs.get(p);
@@ -2208,8 +2446,25 @@ export class Scene {
           }
         });
         m.geometry.getBuffer("aPosition").update();
+        this.roofIs(m, p, x0, foot);
       }
     }
+  }
+
+  /** (`standSides`'s depths, seen: used over.) */
+  private sideSeen = new Map<number, { x: number; y: number; s: number }>();
+  private sidePoints: { x: number; y: number; s: number }[] = [];
+
+  /** A building's mesh is a tap on the building: noted (on the same record, frame after frame). */
+  private roofIs(m: MeshPlane, p: Placed, x0: number, foot: number, side?: boolean) {
+    const r = this.roofOf.get(m);
+    if (r) {
+      r.p = p;
+      r.x0 = x0;
+      r.foot = foot;
+      r.frame = this.drawnFrame;
+      r.side = side;
+    } else this.roofOf.set(m, { p, x0, foot, frame: this.drawnFrame, side });
   }
 
   /** The buildings' sloping roofs (the cinematic view), and the wall part of each picture, under them. */
@@ -2243,6 +2498,11 @@ export class Scene {
    * Builds `s` up in the 3D view by `r` (each pixel's ground row and height),
    * its ground rows counted from `ground` (world px); null: stood up flat again.
    */
+  /** Whether `c` is built up in 3D just now (a ramp, a box): its picture's not its shape. */
+  builtUp(c: Container): boolean {
+    return this.view3d && c instanceof Sprite && this.reliefs.has(c);
+  }
+
   setRelief(s: Sprite, r: Relief | null, ground = 0) {
     if (!r) {
       this.reliefs.delete(s);
@@ -2268,6 +2528,9 @@ export class Scene {
   }
 
   /** A flat layer drawn in world coordinates: drawn into a texture, then laid on the ground. */
+  /** (Where a layer's drawn into its texture from: one, used over.) */
+  private layAt = new Matrix();
+
   private layLayer(c: Container, cam: ReturnType<Scene["camera"]>) {
     const b = c.getLocalBounds();
     if (!c.visible || b.maxX <= b.minX || b.maxY <= b.minY) {
@@ -2288,17 +2551,31 @@ export class Scene {
     const h = Math.min(4096, Math.ceil((b.maxY - b.minY + 1) / step) * step);
     const x0 = Math.floor(b.minX);
     const y0 = Math.floor(b.minY);
+    // (Something soft, the shadows, at less than a texel a world pixel: a quarter of the drawing, no difference once blurred.)
+    const k = this.layRes.get(c) ?? 1;
     let rt = this.laid.get(c)?.rt ?? null;
-    if (!rt || rt.width < w || rt.height < h) {
-      rt = RenderTexture.create({ width: w, height: h, scaleMode: "nearest" });
+    if (!rt || rt.width < Math.ceil(w * k) || rt.height < Math.ceil(h * k)) {
+      rt = RenderTexture.create({ width: Math.ceil(w * k), height: Math.ceil(h * k), scaleMode: k < 1 ? "linear" : "nearest" });
     }
     // Drawn on its own (taken out of the scene for a moment), shifted to the texture's corner.
     const parent = c.parent!;
     const at = parent.getChildIndex(c);
     parent.removeChildAt(at);
-    this.app.renderer.render({ container: c, target: rt, clear: true, transform: new Matrix(1, 0, 0, 1, -x0, -y0) });
+    // (Drawn at full strength: how faint it is goes on the mesh it's laid as, once, not twice over.)
+    const alpha = c.alpha;
+    c.alpha = 1;
+    this.layAt.set(k, 0, 0, k, -x0 * k, -y0 * k);
+    this.app.renderer.render({ container: c, target: rt, clear: true, transform: this.layAt });
+    c.alpha = alpha;
     parent.addChildAt(c, at);
-    this.lay(c, rt, rt, x0, y0, x0 + rt.width, y0 + rt.height, cam);
+    this.lay(c, rt, rt, x0, y0, x0 + rt.width / k, y0 + rt.height / k, cam);
+  }
+
+  /** How many texels a world pixel a layer laid on the ground in 3D gets (`layLayer`). */
+  private layRes = new WeakMap<Container, number>();
+  /** `c` (laid on the ground) is soft: drawn into its texture at `k` texels a world pixel. */
+  setLaidResolution(c: Container, k: number) {
+    this.layRes.set(c, k);
   }
 
   /** Where something standing has its foot: its sort depth, kept on it if it's drawn in world coordinates. */
@@ -2321,6 +2598,23 @@ export class Scene {
     return p ? { x: p.x, y: p.y + (y - foot) * p.s, s: p.s } : { x, y, s: 1 };
   }
 
+  /**
+   * Where to draw point (x, y), over the ground at depth `f`, in something
+   * standing at depth `foot` (stood up there in 3D), for it to be seen where
+   * it really is: a trail left on the ground behind a skater, drawn in their
+   * picture; how much bigger than there it's seen; null behind the lens.
+   * Flat, just where it is.
+   */
+  seenFrom(x: number, y: number, f: number, foot: number): { x: number; y: number; s: number } | null {
+    if (!this.view3d) return { x, y, s: 1 };
+    const cam = this.camera();
+    const r = this.project(0, foot, cam);
+    const p = r && this.project(x, f, cam);
+    if (!r) return { x, y, s: 1 };
+    if (!p) return null;
+    return { x: cam.fx + (p.x - cam.ox) / r.s, y: foot + (p.y + (y - f) * p.s - r.y) / r.s, s: p.s / r.s };
+  }
+
   /** `c` is drawn in the coordinates `drawnAt` gives (the 3D view leaves it be). */
   drawnAsIs(c: Container) {
     this.asIs.add(c);
@@ -2335,13 +2629,24 @@ export class Scene {
   /** Meshes for things that went away go too. */
   /** One face of a wall box: `at` gives each corner's ground point and height. */
   private layFace(m: MeshPlane, at: (u: number, v: number) => [number, number, number], cam: ReturnType<Scene["camera"]>, n = WALL_VERTS) {
+    const q = this.quad;
+    // (Every face is flat, its corners all there is to it: the rest's between them.)
+    let i = 0;
+    for (const [u, v] of QUAD_CORNERS) for (const x of at(u, v)) q[i++] = x;
+    this.layCorners(m, q, cam, n);
+  }
+
+  /** (One, used over: a face's corners, for `layFace`.) */
+  private quad = new Float64Array(12);
+
+  /** One face of a wall box, its corners `c` (x, y, height: near-left, near-right, far-left, far-right). */
+  private layCorners(m: MeshPlane, c: Float64Array, cam: ReturnType<Scene["camera"]>, n = WALL_VERTS) {
     const pos = m.geometry.positions;
     const limit = cam.fy + (cam.d * (1 - NEAR)) / cam.cos - 1;
-    // (Every face is flat, its corners all there is to it: the rest's between them.)
-    const [ax, ay, ah] = at(0, 0);
-    const [bx, by, bh] = at(1, 0);
-    const [cx, cy, ch] = at(0, 1);
-    const [dx, dy, dh] = at(1, 1);
+    const ax = c[0], ay = c[1], ah = c[2];
+    const bx = c[3], by = c[4], bh = c[5];
+    const cx = c[6], cy = c[7], ch = c[8];
+    const dx = c[9], dy = c[10], dh = c[11];
     let k = 0;
     for (let j = 0; j < n; j++) {
       const v = j / (n - 1);
@@ -2419,8 +2724,9 @@ export class Scene {
         }
         m.geometry.getBuffer("aUV").update();
         this.sorted.addChild(m);
-        const foot = Math.max(at(0, 1)[1], at(1, 1)[1], at(0, 0)[1], at(1, 0)[1]);
-        faces.push({ m, at, foot, n });
+        const c = new Float64Array([...at(0, 0), ...at(1, 0), ...at(0, 1), ...at(1, 1)]);
+        const foot = Math.max(c[1], c[4], c[7], c[10]);
+        faces.push({ m, c, foot, n });
       };
       // Where a point `h` up is painted (from the art's top-left).
       const paint = (wx: number, wy: number, h: number): [number, number] => [wx - x0, wy - y0 - h + art.overhang];
@@ -2471,10 +2777,9 @@ export class Scene {
       if (clear < 1 && f.foot > cam.fy + TILE) f.m.alpha *= 1 + (clear - 1) * this.cine;
       f.m.zIndex = f.foot;
       // (Each by its corners first: only those in the picture are bent to it.)
-      const [ax, ay, az] = f.at(0, 0);
-      const [ex, ey] = f.at(1, 1);
-      f.m.visible = f.m.alpha > 0.01 && !this.unseen(Math.min(ax, ex) - 8, Math.min(ay, ey) - 8, Math.max(ax, ex) + 8, Math.max(ay, ey) + 8, az + 16, cam);
-      if (f.m.visible && !this.already(f.m)) this.layFace(f.m, f.at, cam, f.n);
+      const c = f.c;
+      f.m.visible = f.m.alpha > 0.01 && !this.unseen(Math.min(c[0], c[9]) - 8, Math.min(c[1], c[10]) - 8, Math.max(c[0], c[9]) + 8, Math.max(c[1], c[10]) + 8, c[2] + 16, cam);
+      if (f.m.visible && !this.already(f.m)) this.layCorners(f.m, c, cam, f.n);
     }
   }
 
@@ -2485,8 +2790,9 @@ export class Scene {
     let over = false;
     for (const f of faces) {
       if (f.foot < cam.fy + TILE) continue;
-      const [ax, , h] = f.at(0, 0);
-      const [bx] = f.at(1, 1);
+      const ax = f.c[0];
+      const h = f.c[2];
+      const bx = f.c[9];
       if (h < 24) continue;
       const l = this.project(Math.min(ax, bx), f.foot, cam);
       const q = this.project(Math.max(ax, bx), f.foot, cam);
@@ -2667,13 +2973,13 @@ export class Scene {
     if (y0 > cam.fy + (cam.d * (1 - NEAR)) / cam.cos) return true;
     // (Worked out in place: asked of every piece of ground and wall, every frame.)
     const limit = cam.fy + (cam.d * (1 - NEAR)) / cam.cos - 1;
-    const row = (wy: number) => {
-      const dy = Math.min(wy, limit) - cam.fy;
-      const k = (cam.d / (cam.d - dy * cam.cos)) * cam.z;
-      return [k, cam.oy + dy * cam.sin * k] as const;
-    };
-    const [s0, y0s] = row(y0);
-    const [s1, y1s] = row(y1);
+    // (Each end's row: how big things are drawn there, and how far down the screen. Nothing made: asked thousands of times a frame.)
+    const d0 = Math.min(y0, limit) - cam.fy;
+    const s0 = (cam.d / (cam.d - d0 * cam.cos)) * cam.z;
+    const y0s = cam.oy + d0 * cam.sin * s0;
+    const d1 = Math.min(y1, limit) - cam.fy;
+    const s1 = (cam.d / (cam.d - d1 * cam.cos)) * cam.z;
+    const y1s = cam.oy + d1 * cam.sin * s1;
     const M = 24;
     const { width, height } = this.app.screen;
     const ax = cam.ox + (x0 - cam.fx) * s0;
@@ -2725,6 +3031,7 @@ export class Scene {
       this.camWas = key;
       this.camId++;
     }
+    this.drawnFrame++;
     this.frontMs = Math.min(100, now - this.frontAt);
     this.frontStep = Math.min(1, this.frontMs / 260);
     this.frontAt = now;
@@ -2782,6 +3089,11 @@ export class Scene {
       if (b) {
         const z = b.east === cam.fx > b.x ? b.own : b.behind;
         if (c.zIndex !== z) c.zIndex = z;
+      }
+      if (this.fenceAside.has(c)) {
+        this.save(c);
+        c.visible = false;
+        continue;
       }
       if (this.flatLayers.has(c)) this.layFlat(c, cam);
       else if (c instanceof Sprite && fenceRuns.has(c)) this.standFence(c, cam);
@@ -3071,6 +3383,7 @@ export class Scene {
     }
     const { width, height } = this.app.screen;
     const horizon = cam.oy - (cam.d * cam.z * cam.sin) / cam.cos;
+    this.horizonAt = horizon;
     const open = this.open;
     if (open) {
       if (!this.sky) {
@@ -3105,11 +3418,13 @@ export class Scene {
     if (sharp || this.depthLit) {
       this.lens ??= new CineLens();
       this.lens.night(this.air.tint, this.depthLit);
+      // (How soft (⚙️ depth of field): none; as it always was; or a good deal more, the far distance most.)
       const k = height / 800;
+      const [kf, kn] = settings.dof === "off" ? [0, 0] : settings.dof === "strong" ? [4 * k, 2 * k] : [k, k];
       const head = cam.oy - 58 * cam.z;
       if (!sharp) this.lens.set(0, 1, height, height + 1, 0, 0, 0);
-      else if (open) this.lens.set(horizon - height * 0.1, Math.min(head, horizon + height * 0.2), cam.oy + height * 0.09, height * 1.02, 0.9 * k * this.cine, 4.5 * k * this.cine, 0.6 * this.cine);
-      else this.lens.set(-height * 0.2, head - height * 0.12, cam.oy + height * 0.12, height * 1.05, 2.2 * k * this.cine, 3.5 * k * this.cine, 0.5 * this.cine);
+      else if (open) this.lens.set(horizon - height * 0.1, Math.min(head, horizon + height * 0.2), cam.oy + height * 0.09, height * 1.02, 0.9 * kf * this.cine, 4.5 * kn * this.cine, 0.6 * this.cine);
+      else this.lens.set(-height * 0.2, head - height * 0.12, cam.oy + height * 0.12, height * 1.05, 2.2 * kf * this.cine, 3.5 * kn * this.cine, 0.5 * this.cine);
       if (this.world.filters?.[0] !== this.lens) {
         this.world.filters = [this.lens];
         this.world.filterArea = this.app.screen;
@@ -3215,6 +3530,13 @@ export class Scene {
       const next = this.cineZoom + (this.cineZoomTo - this.cineZoom) * (1 - Math.exp(-dt / 0.085));
       this.cineZoom = Math.abs(this.cineZoomTo - next) < 0.004 ? this.cineZoomTo : next;
       // (It sees wider, or less wide: what's loaded's looked at again.)
+      if (this.cine > 0) this.loaded = null;
+    }
+    // (Centred on you, as much as it's set to (⚙️): the camera glides over to it. All the way up, nearly: right in the middle's too much.)
+    const centreTo = Math.max(0, Math.min(1, settings.cineCentre)) * CENTRE_MOST;
+    if (this.centred !== centreTo) {
+      const next = this.centred + (centreTo - this.centred) * (1 - Math.exp(-dt / 0.2));
+      this.centred = Math.abs(centreTo - next) < 0.002 ? centreTo : next;
       if (this.cine > 0) this.loaded = null;
     }
     // The camera swoops down into the cinematic view, and back up out of it.

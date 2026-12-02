@@ -360,6 +360,16 @@ message_enum! {
         94 PetBounceStar { n: u16, k: u8 }
         /// You'd like another game (`on`), or you're done with it.
         95 PetBounceAgain { on: bool }
+        /// Scuba diving (played client side): where you are in the dive (world
+        /// px of the dive's own picture), in which pond (the client's key for
+        /// it), your pose (which way, and your kick), how you're tilted
+        /// (0–255 round a half turn), and `state` (1 down there, 0 come up).
+        96 ScubaMove { pond: u32, x: u16, y: u16, pose: u8, tilt: u8, state: u8 }
+        /// Scuba diving together: what your dive has to tell the others in pond
+        /// `pond` (a short JSON, the client's own): the creatures you're running
+        /// for everyone (where they are, what they're doing), your harpoon and
+        /// grapple line, your shots into a creature someone else is running.
+        97 ScubaSync { pond: u32, data: String }
     }
 }
 
@@ -619,6 +629,10 @@ message_enum! {
         88 PetBounceOver { score: u32, bounces: u16, height: u16, best: u32, record: bool, friendship: u16, level: u8, counted: bool, xp: u16 }
         /// Your partner would like another game, or (`on` not) they're done.
         89 PetBounceAgain { id: u32, on: bool }
+        /// Someone diving nearby (as `ClientMsg::ScubaMove`).
+        90 Diver { id: u32, pond: u32, x: u16, y: u16, pose: u8, tilt: u8, state: u8 }
+        /// Someone diving nearby: what their dive has to tell yours (as `ClientMsg::ScubaSync`).
+        91 DiverSync { id: u32, pond: u32, data: String }
     }
 }
 

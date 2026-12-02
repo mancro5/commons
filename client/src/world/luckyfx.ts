@@ -47,7 +47,8 @@ export class LuckyCrate {
     const x = at.x * TILE + TILE / 2;
     const foot = at.y * TILE + TILE - 4;
     root.zIndex = foot;
-    const shadow = new Graphics();
+    // (Drawn once, full size: it shrinks as the crate rises by its scale, not drawn again every frame.)
+    const shadow = new Graphics().ellipse(0, 0, 7, 2.5).fill({ color: 0x000000, alpha: 0.25 });
     const box = new Sprite(itemTexture("lucky_crate", "crate"));
     box.texture.source.scaleMode = "nearest";
     box.anchor.set(0.5, 1);
@@ -91,7 +92,7 @@ export class LuckyCrate {
       this.halo.scale.set(0.95 + bob * 0.06);
       this.halo.alpha = 0.62 + 0.1 * Math.sin(now / 900);
     }
-    this.shadow.clear().ellipse(0, 0, 7 - bob * 2, 2.5 - bob * 0.6).fill({ color: 0x000000, alpha: 0.25 });
+    this.shadow.scale.set((7 - bob * 2) / 7, (2.5 - bob * 0.6) / 2.5);
     // A glint across a corner every couple of seconds.
     const g = (now % 2200) / 2200;
     this.glint.visible = g < 0.16;

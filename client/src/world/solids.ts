@@ -285,14 +285,41 @@ function sidesFrom(d: Uint8ClampedArray, w: number, h: number): Sides | null {
       y: Math.max(y0, y1 - ph),
       v: -Infinity,
     };
+    // Each patch's score (every other pixel of it: +1 made of it, -3 not), from
+    // tables of running totals over every other pixel, one for each of the four
+    // ways a patch's corner can fall: the same sums, a few lookups each, where
+    // adding them up took hundreds (a building's first look stuttered).
+    const gw = (w >> 1) + 1;
+    const gh = (h >> 1) + 1;
+    const sums = [0, 1, 2, 3].map((par) => {
+      const px = par & 1;
+      const py = par >> 1;
+      const t = new Int32Array((gw + 1) * (gh + 1));
+      for (let j = 0; j < gh; j++) {
+        let row = 0;
+        for (let i = 0; i < gw; i++) {
+          const x = px + 2 * i;
+          const y = py + 2 * j;
+          if (x < w && y < h && y >= y0 && y < y1) row += made.has(bin(x, y)) ? 1 : -3;
+          t[(j + 1) * (gw + 1) + i + 1] = t[j * (gw + 1) + i + 1] + row;
+        }
+      }
+      return t;
+    });
+    const A = (pw + 1) >> 1;
+    const B = (ph + 1) >> 1;
+    const score = (x: number, y: number) => {
+      const t = sums[(x & 1) | ((y & 1) << 1)];
+      const i0 = x >> 1;
+      const j0 = y >> 1;
+      const W = gw + 1;
+      return t[(j0 + B) * W + i0 + A] - t[j0 * W + i0 + A] - t[(j0 + B) * W + i0] + t[j0 * W + i0];
+    };
     for (let y = y0; y + ph <= y1; y += 2) {
       const span = Math.min(48, Math.floor((edge[y].r - edge[y].l) * 0.3));
       for (const from of [edge[y].l + 14, edge[y].r - span]) {
         for (let x = from; x + pw < from + span; x += 2) {
-          let v = 0;
-          for (let j = 0; j < ph; j += 2)
-            for (let k = 0; k < pw; k += 2)
-              v += made.has(bin(x + k, y + j)) ? 1 : -3;
+          const v = score(x, y);
           if (v > best.v) best = { x, y, v };
         }
       }

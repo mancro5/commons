@@ -190,6 +190,8 @@ type LightKind = "fire" | "screen" | "neon" | "lamp";
 const lightFeet = new WeakMap<Container, number>();
 /** Lights stand in front of the cut-outs at these sort keys (and the ground's lights after them all). */
 const STANDING = -1e7;
+/** With the shaders, how much stronger the lights are, falling on things (see `lit`). */
+const LIT_BOOST = 1.8;
 
 /** `c` (on the night's lights) stands at depth `foot`: anything standing in front of it hides it. */
 /** How much nearer than a light (world px) something must stand to cut it out. */
@@ -219,6 +221,18 @@ export class DayNight {
    */
   private cutouts: Sprite[] = [];
   private lightsPass = new AlphaFilter({ alpha: 1 });
+  /**
+   * With the shaders, light falls on things as real light does: the night's
+   * dim (its colour) and the lights together, multiplying the world, so a
+   * lamp brings out the colours of what it falls on (the grass green, the
+   * brick red) rather than laying a glow over it all. The lights go in here
+   * then, over the night's colour, and the lot is multiplied in.
+   */
+  private lit = new Container();
+  private litBase = new Graphics();
+  private litPass = new AlphaFilter({ alpha: 1 });
+  /** (Light falling on things only ever lights them up to what they are: so it's given more, to light them right up.) */
+  private litBoost = new ColorMatrixFilter();
 
   /** The night's lights (shown after dark, adding light): for things that glow, drawn in world coordinates. */
   get lightLayer(): Container {
@@ -260,6 +274,13 @@ export class DayNight {
     this.lightsPass.blendMode = "add";
     this.lights.filters = [this.lightsPass];
     app.stage.addChild(this.lights);
+    this.litPass.blendMode = "multiply";
+    this.lit.filters = [this.litPass];
+    this.lit.addChild(this.litBase);
+    this.litBoost.blendMode = "add";
+    this.litBoost.brightness(LIT_BOOST, false);
+    this.lit.visible = false;
+    app.stage.addChild(this.lit);
     scene.layer3d(this.lights, false);
     scene.lightsAre(this.lights);
     // Once the 3D view has put everything where it's seen, just before it's drawn.
@@ -549,14 +570,40 @@ export class DayNight {
   destroy() {
     this.app.ticker.remove(this.cutOut, this);
     this.app.stage.filters = [];
-    this.app.stage.removeChild(this.lights);
+    this.lights.parent?.removeChild(this.lights);
     this.lights.destroy({ children: true });
+    this.app.stage.removeChild(this.lit);
+    this.lit.destroy({ children: true });
     if (this.neon) {
       this.app.stage.removeChild(this.neon);
       this.neon.destroy({ children: true });
     }
     this.app.stage.removeChild(this.shade);
     this.shade.destroy();
+  }
+
+  /**
+   * Light falling on things (the shaders: see `lit`), the night's own colour
+   * `fill` under it; or (off) the night's shade multiplied in, and the
+   * lights added over it.
+   */
+  private litBy(on: boolean, fill = 0xffffff) {
+    const into = on ? this.lit : this.app.stage;
+    if (this.lights.parent !== into) {
+      if (on) this.lit.addChild(this.lights);
+      else this.app.stage.addChildAt(this.lights, this.app.stage.getChildIndex(this.shade) + 1);
+    }
+    this.lit.visible = on;
+    const pass = on ? this.litBoost : this.lightsPass;
+    if (this.lights.filters?.[0] !== pass) {
+      this.lights.filters = [pass];
+      // (Not when it's on: added to the night's colour inside `lit`, which is what's multiplied in.)
+      this.lights.blendMode = "add";
+    }
+    if (!on) return;
+    const { width, height } = this.app.screen;
+    this.litBase.clear().rect(0, 0, width, height).fill(fill);
+    this.lit.filterArea = this.app.screen;
   }
 
   /** Always day (the settings can keep night from falling). */
@@ -575,7 +622,7 @@ export class DayNight {
       const inside = !!this.neon || this.room || this.indoors;
       // (The sun rises on the right and sets on the left, as the cinematic sky has it.)
       const sunX = Math.max(0, Math.min(1, 0.9 - ((h - 5.9) / 13.3) * 0.8));
-      this.light.set(inside ? 0.3 : this.dark, inside ? 0 : golden, inside, settings.bloom, sunX);
+      this.light.set(inside ? 0.3 : this.dark, inside ? 0 : golden, inside, settings.bloom, sunX, inside ? null : this.scene.skySeen(), performance.now() / 1000, settings.sunRays);
     }
   }
 
@@ -740,10 +787,13 @@ export class DayNight {
       // (The advanced shaders: a deeper room, so its lights really light it, and live.)
       const deep = settings.shaders !== "off";
       this.liveLights(deep);
-      const level = deep ? Math.min(0.97, 0.84 - dark * 0.52 + this.roomLit * 0.05) : Math.min(1, 0.9 - dark * 0.48 + this.roomLit * 0.07);
+      const level = deep ? Math.min(0.97, 0.86 - dark * 0.46 + this.roomLit * 0.05) : Math.min(1, 0.9 - dark * 0.48 + this.roomLit * 0.07);
       const ch = (v: number) => Math.round(Math.min(1, v) * 255);
       const { width, height } = this.app.screen;
-      this.shade.clear().rect(0, 0, width, height).fill((ch(level) << 16) | (ch(level * 0.96) << 8) | ch(level * 0.9));
+      const room = (ch(level) << 16) | (ch(level * 0.96) << 8) | ch(level * 0.9);
+      this.shade.clear();
+      if (!deep) this.shade.rect(0, 0, width, height).fill(room);
+      this.litBy(deep, room);
       this.lights.alpha = 1;
       this.lights.visible = true;
       for (const s of this.sunbeams) s.alpha = (1 - dark) * 0.28;
@@ -753,6 +803,7 @@ export class DayNight {
       this.setGrade(0.24, 0.07);
       this.dark = 0;
       this.shade.clear();
+      this.litBy(false);
       this.lights.visible = false;
       return;
     }
@@ -765,7 +816,10 @@ export class DayNight {
     this.shade.clear();
     this.tint = tint;
     // (The cinematic view's lens does the night's darkening, round its lights.)
-    if (tint !== 0xffffff && !this.scene.depthLit) this.shade.rect(0, 0, width, height).fill(tint);
+    // (With the shaders, the light falls on things: see `lit`.)
+    const falls = settings.shaders !== "off" && !this.scene.depthLit && tint !== 0xffffff;
+    if (tint !== 0xffffff && !this.scene.depthLit && !falls) this.shade.rect(0, 0, width, height).fill(tint);
+    this.litBy(falls, tint);
     this.lights.alpha = Math.min(1, dark * 1.15);
     this.lights.visible = dark > 0.05;
     if (this.lights.visible) {

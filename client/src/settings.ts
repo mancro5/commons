@@ -7,6 +7,8 @@ export interface Settings {
   sfx: number;
   ambience: number;
   music: number;
+  /** Footsteps (yours and everyone else's), 0–1, on top of the effects volume. */
+  steps: number;
   /** Sharp (the screen's full resolution, the colour grade) or fast (one pixel to one, no grade). */
   quality: "high" | "low";
   /** The weather (rain, mist, cloud shadows), the day turning to night, name tags and speech bubbles, a frame counter. */
@@ -14,23 +16,38 @@ export interface Settings {
   daynight: boolean;
   names: boolean;
   fps: boolean;
+  /** Frames a second: held to 30 or 60, as fast as the screen shows them, or not held back at all. */
+  fpsCap: "30" | "60" | "max" | "unlocked";
+  /** The chat bar always out along the bottom (off: folded into a chat button, or Enter, until you type). */
+  chatBar: boolean;
   /** The 3D view (2.5D): the camera tilts and the world stands up in perspective. */
   view3d: boolean;
   /** The cinematic view (the camera low and close, looking out to the horizon): whether it has its button, and whether it's on. */
   cineOn: boolean;
   cinema: boolean;
+  /** In the cinematic view: how far toward the middle of the screen the camera frames you (0 low down, as it was; 1 nearly centred), lower and looking more along the ground. */
+  cineCentre: number;
+  /** In the cinematic view: how soft the far distance and what's right up at the lens go (depth of field). */
+  dof: "off" | "soft" | "strong";
   /** Richer, punchier colours. */
   vibrant: boolean;
   /**
    * The shaders: off; on (shadows from the sun and the lamps, light that
-   * blooms, realistic water, the light's own colour: as colourful as drawn);
+   * blooms, the light's own colour: as colourful as drawn);
    * or vibrant (all that, and richer, deeper colour).
    */
   shaders: "off" | "normal" | "vibrant";
   /** With the shaders: lights glowing out into the air round them. */
   bloom: boolean;
+  /** With the shaders: shafts of low sun, and god rays in the cinematic view. */
+  sunRays: boolean;
+  /** With the shaders: shadows cast by everything that stands; and how they're drawn (low: lightest; sharp: crisp edges; soft: soft edges; max: the finest, softest). */
+  shadows: boolean;
+  shadowQuality: "low" | "sharp" | "soft" | "max";
   /** Glass and chrome reflecting the sky, a sheen sliding across as you pass. */
   shine: boolean;
+  /** Realistic water: a moving surface with the sky, the sun and the lamps on it (it was part of the shaders). */
+  water: boolean;
   /** Water reflections (experimental): water reflects what stands by it. */
   reflections: boolean;
   /** Grass grown over the lawns and woods; and whether it parts round whoever walks through it. */
@@ -39,7 +56,7 @@ export interface Settings {
 }
 
 const KEY = "commons.settings";
-const DEFAULTS: Settings = { master: 0.8, sfx: 1, ambience: 0.8, music: 0.8, quality: "high", weather: true, daynight: true, names: true, fps: false, view3d: false, cineOn: false, cinema: false, vibrant: false, shaders: "off", bloom: true, shine: false, reflections: false, grass: true, grassBend: true };
+const DEFAULTS: Settings = { master: 0.8, sfx: 1, ambience: 0.8, music: 0.8, steps: 0.6, quality: "high", weather: true, daynight: true, names: true, fps: false, fpsCap: "max", chatBar: false, view3d: true, cineOn: true, cinema: false, cineCentre: 0, dof: "soft", vibrant: false, shaders: "normal", bloom: true, sunRays: true, shadows: true, shadowQuality: "soft", shine: false, water: true, reflections: false, grass: true, grassBend: true };
 
 function load(): Settings {
   try {
@@ -50,6 +67,13 @@ function load(): Settings {
       const was = s.shaders as unknown;
       if (was === true) s.shaders = "vibrant";
       else if (was !== "normal" && was !== "vibrant") s.shaders = "off";
+      if (s.dof !== "off" && s.dof !== "strong") s.dof = "soft";
+      if (!["low", "sharp", "soft", "max"].includes(s.shadowQuality)) s.shadowQuality = "soft";
+      // (Centred was once just on or off: on is most of the way now.)
+      const c = s.cineCentre as unknown;
+      s.cineCentre = c === true ? 0.75 : typeof c === "number" ? Math.max(0, Math.min(1, c)) : 0;
+      // (Realistic water came with the shaders: kept for whoever had them on.)
+      if (!("water" in JSON.parse(raw))) s.water = s.shaders !== "off";
       return s;
     }
   } catch {

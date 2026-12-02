@@ -75,6 +75,7 @@ async fn main() -> anyhow::Result<()> {
                 .merge(commons_api::dailycrate::routes())
                 .merge(commons_api::labyrinth::routes())
                 .merge(pets::routes())
+                .merge(commons_api::scuba::routes())
                 .merge(vehicles::routes())
                 .merge(goods::routes())
                 .merge(prizes::routes())

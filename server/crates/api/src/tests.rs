@@ -4280,3 +4280,179 @@ mod home_life {
         assert_eq!(st, StatusCode::BAD_REQUEST);
     }
 }
+
+// ---- scuba diving -------------------------------------------------------------------
+
+mod scuba {
+    use super::town_life::{bearer_for, call};
+    use super::*;
+    use axum::Router;
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn gear_comes_in_order_and_a_dive_pays_only_what_it_set_down_once() {
+        let Some(db) = db().await else { return };
+        let s = state(db, 1000).await;
+        let app = Router::new()
+            .nest(
+                "/api",
+                crate::economy::routes().merge(crate::scuba::routes()),
+            )
+            .with_state(s.clone());
+        let p = player(&s).await;
+        let me = bearer_for(&s, p, "diver");
+        apply_tx(
+            &s.db,
+            &s.catalog,
+            p,
+            &[Op {
+                item: 1,
+                delta: 5000,
+            }],
+            "test",
+            &format!("scuba-coins:{p}"),
+        )
+        .await
+        .unwrap();
+        let buy = |item: i32| json!({ "item": item, "qty": 1, "key": Uuid::new_v4().to_string() });
+        // No kit, no dive.
+        let (st, _) = call(
+            &app,
+            &me,
+            "POST",
+            "/api/scuba/start",
+            json!({ "pond": "medium" }),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CONFLICT);
+        // The Mk II needs the kit first; the kit once only.
+        let (st, _) = call(&app, &me, "POST", "/api/market/buy", buy(1401)).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        let (st, r) = call(&app, &me, "POST", "/api/market/buy", buy(1400)).await;
+        assert_eq!(st, StatusCode::OK, "{r}");
+        let (st, _) = call(&app, &me, "POST", "/api/market/buy", buy(1400)).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        // A dive in the pond: the kit's air, junk and fish down there, and it lives on the bottom.
+        let (st, d) = call(
+            &app,
+            &me,
+            "POST",
+            "/api/scuba/start",
+            json!({ "pond": "medium" }),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{d}");
+        assert_eq!(d["air"], json!(45));
+        assert_eq!(d["junk"].as_array().unwrap().len(), 8);
+        assert_eq!(d["wels"], json!(true));
+        // Everything at once, the moment it started: nobody's that quick.
+        let dive = d["dive"].clone();
+        let (st, _) = call(
+            &app,
+            &me,
+            "POST",
+            "/api/scuba/finish",
+            json!({ "dive": dive, "junk": [0, 1, 2, 3, 4, 5, 6, 7] }),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        // (And that dive's spent.) A fresh one, back-dated as if it had gone on a while.
+        let (_, d) = call(
+            &app,
+            &me,
+            "POST",
+            "/api/scuba/start",
+            json!({ "pond": "small" }),
+        )
+        .await;
+        assert_eq!(d["wels"], json!(false));
+        let junk0 = d["junk"][0].as_i64().unwrap() as i32;
+        let id = Uuid::parse_str(d["dive"].as_str().unwrap()).unwrap();
+        sqlx::query(
+            "UPDATE scuba_dives SET started_at = now() - interval '20 seconds' WHERE id = $1",
+        )
+        .bind(id)
+        .execute(&s.db)
+        .await
+        .unwrap();
+        let before: i32 = sqlx::query_scalar(
+            "SELECT COALESCE((SELECT qty FROM inventory WHERE player_id = $1 AND item_id = $2), 0)",
+        )
+        .bind(p)
+        .bind(junk0)
+        .fetch_one(&s.db)
+        .await
+        .unwrap();
+        // The catfish isn't in the little pond, and one thing twice is one thing.
+        let (st, r) = call(
+            &app,
+            &me,
+            "POST",
+            "/api/scuba/finish",
+            json!({ "dive": id, "junk": [0, 0], "wels": true }),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{r}");
+        let after: i32 =
+            sqlx::query_scalar("SELECT qty FROM inventory WHERE player_id = $1 AND item_id = $2")
+                .bind(p)
+                .bind(junk0)
+                .fetch_one(&s.db)
+                .await
+                .unwrap();
+        assert_eq!(after, before + 1);
+        let wels: Option<i32> =
+            sqlx::query_scalar("SELECT qty FROM inventory WHERE player_id = $1 AND item_id = 1409")
+                .bind(p)
+                .fetch_optional(&s.db)
+                .await
+                .unwrap();
+        assert_eq!(wels, None);
+        // Paid once.
+        let (st, _) = call(
+            &app,
+            &me,
+            "POST",
+            "/api/scuba/finish",
+            json!({ "dive": id, "junk": [1] }),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CONFLICT);
+        // The lake: always a chest at the bottom, and a catfish of some size. Picked open, its coins and things are paid.
+        let (_, d) = call(
+            &app,
+            &me,
+            "POST",
+            "/api/scuba/start",
+            json!({ "pond": "large" }),
+        )
+        .await;
+        assert!(d["size"].as_u64().unwrap() <= 2, "{d}");
+        let coins = d["chest"]["coins"].as_i64().expect("the lake always has a chest");
+        assert_eq!(d["chest"]["items"].as_array().unwrap().len(), 2);
+        let id = Uuid::parse_str(d["dive"].as_str().unwrap()).unwrap();
+        sqlx::query(
+            "UPDATE scuba_dives SET started_at = now() - interval '30 seconds' WHERE id = $1",
+        )
+        .bind(id)
+        .execute(&s.db)
+        .await
+        .unwrap();
+        let (st, r) = call(
+            &app,
+            &me,
+            "POST",
+            "/api/scuba/finish",
+            json!({ "dive": id, "chest": true }),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{r}");
+        let got = r["added"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a[0] == json!(1))
+            .map(|a| a[1].as_i64().unwrap());
+        assert_eq!(got, Some(coins));
+    }
+}
